@@ -36,6 +36,7 @@ import {
   type ApiResult,
   type ApiUser,
 } from '../http.ts';
+import { checkRateLimit, rateLimitBody } from '../../lib/rateLimit.ts';
 
 const AVAILABILITY_DEGRADED_NOTICE =
   'Non riusciamo a verificare gli orari già prenotati in questo momento. Puoi comunque selezionare uno slot; la conferma avverrà via WhatsApp.';
@@ -84,9 +85,17 @@ export async function postBooking(params: {
   user: ApiUser | null;
   body: Record<string, unknown>;
   origin: string;
+  /** Client IP — one pending booking can block a calendar slot. */
+  ip: string;
 }): Promise<ApiResult> {
   try {
-    const { user, body, origin } = params;
+    const { user, body, origin, ip } = params;
+
+    // Cap repeated booking attempts per visitor before touching the calendar.
+    const limit = checkRateLimit({ scope: 'booking', key: ip });
+    if (!limit.ok) {
+      return json(429, rateLimitBody(limit.retryAfterSec));
+    }
     const tariffId = String(body.tariffId || '').trim();
     const tariff = resolveBookingTariff(tariffId);
     const scheduledDate = String(body.scheduledDate || '').trim();

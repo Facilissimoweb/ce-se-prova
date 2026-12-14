@@ -8516,8 +8516,19 @@ function ownerHasComplimentaryCourseAccess(email, courseSlug, env = process.env)
   return isOwnerCourseAccessEmail(email, env) && courseSlug === MAGGIORI_PURCHASE_COURSE_SLUG;
 }
 
-// src/lib/signupNotify.ts
+// src/lib/localDemoAuth.ts
 var DEMO_RESERVED_UID = "demo-reserved-enn103";
+var DEMO_RESERVED_TOKEN = "demo-reserved-token";
+function isLocalDemoAllowed() {
+  return process.env.NODE_ENV !== "production";
+}
+function isLocalDemoToken(authorization) {
+  if (!isLocalDemoAllowed()) return false;
+  if (!authorization || !authorization.startsWith("Bearer ")) return false;
+  return authorization.slice("Bearer ".length).trim() === DEMO_RESERVED_TOKEN;
+}
+
+// src/lib/signupNotify.ts
 var DEFAULT_ADMIN_NOTIFY_EMAIL = "mariateresarogani@gmail.com";
 function resolveAdminNotifyEmail(env = process.env) {
   return env.ADMIN_NOTIFY_EMAIL?.trim() || env.ZOHO_STUDIO_EMAIL?.trim() || DEFAULT_ADMIN_NOTIFY_EMAIL;
@@ -9723,14 +9734,6 @@ function mapSafeError(error, fallback, statusHints) {
 
 // src/server/routes/reserved.ts
 var MAGGIORI_SLUG = MAGGIORI_COURSE_SLUG;
-var DEMO_RESERVED_UID2 = "demo-reserved-enn103";
-var DEMO_RESERVED_TOKEN = "demo-reserved-token";
-function isDevDemoReservedAuth(authorization) {
-  if (!authorization || !authorization.startsWith("Bearer ")) return false;
-  const token = authorization.slice("Bearer ".length).trim();
-  if (token !== DEMO_RESERVED_TOKEN) return false;
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_DIRECT_UNLOCK === "true";
-}
 var OVERVIEW_DEGRADED_NOTICE = "Area Riservata in modalit\xE0 ridotta: non riusciamo a sincronizzare corsi e prenotazioni con il database in questo momento. Puoi restare autenticata; riprova tra poco.";
 function degradedOverviewFromSeed(user) {
   const email = user.email || "";
@@ -10010,7 +10013,7 @@ async function getDispensaPdf(params) {
       if (!user?.uid) {
         return json2(401, { error: "Autenticazione richiesta." });
       }
-      if (user.uid === DEMO_RESERVED_UID2) {
+      if (user.uid === DEMO_RESERVED_UID) {
         return json2(403, {
           error: "Acquisto richiesto per accedere a questa dispensa."
         });
@@ -10424,7 +10427,7 @@ async function handler(req, res) {
     const dispensaPdf = path2.match(/^dispense\/([^/]+)\/pdf$/);
     if (dispensaPdf) {
       if (method !== "GET") return methodNotAllowed(res, ["GET"]);
-      const demoBypass = isDevDemoReservedAuth(
+      const demoBypass = isLocalDemoToken(
         (() => {
           for (const [key, value] of Object.entries(req.headers || {})) {
             if (key.toLowerCase() !== "authorization") continue;

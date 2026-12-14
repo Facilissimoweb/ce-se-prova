@@ -4,9 +4,7 @@
  */
 import { escapeHtml } from './bookingConfirmTemplates.ts';
 import { isZohoMailConfigured, sendZohoMail } from './zohoMail.ts';
-
-/** Local demo reserved auth — never notify. */
-const DEMO_RESERVED_UID = 'demo-reserved-enn103';
+import { DEMO_RESERVED_UID } from './localDemoAuth.ts';
 
 export const DEFAULT_ADMIN_NOTIFY_EMAIL = 'mariateresarogani@gmail.com';
 

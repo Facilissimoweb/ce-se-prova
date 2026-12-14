@@ -14,7 +14,6 @@ import {
   getDispensaPdf,
   getReservedOverview,
   getUserNotes,
-  isDevDemoReservedAuth,
   postReservedConfirmStripe,
   postReservedEnroll,
   postUserNote,
@@ -32,6 +31,7 @@ import {
 } from '../nodeHttp.ts';
 import type { ApiUser } from '../http.ts';
 import { groupSubpath } from '../vercelEntry.ts';
+import { isLocalDemoToken } from '../../lib/localDemoAuth.ts';
 
 /** PDF + Groq translate can exceed 30s on long Maggiori modules. */
 export const config = { runtime: 'nodejs', maxDuration: 60 };
@@ -107,7 +107,7 @@ export default async function handler(req: NodeLikeReq, res: NodeLikeRes) {
     const dispensaPdf = path.match(/^dispense\/([^/]+)\/pdf$/);
     if (dispensaPdf) {
       if (method !== 'GET') return methodNotAllowed(res, ['GET']);
-      const demoBypass = isDevDemoReservedAuth(
+      const demoBypass = isLocalDemoToken(
         (() => {
           for (const [key, value] of Object.entries(req.headers || {})) {
             if (key.toLowerCase() !== 'authorization') continue;

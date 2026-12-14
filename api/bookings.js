@@ -8907,8 +8907,10 @@ async function sendBookingMails(row, extras) {
   await sendZohoMails(messages);
 }
 
-// src/lib/signupNotify.ts
+// src/lib/localDemoAuth.ts
 var DEMO_RESERVED_UID = "demo-reserved-enn103";
+
+// src/lib/signupNotify.ts
 var DEFAULT_ADMIN_NOTIFY_EMAIL = "mariateresarogani@gmail.com";
 function resolveAdminNotifyEmail(env = process.env) {
   return env.ADMIN_NOTIFY_EMAIL?.trim() || env.ZOHO_STUDIO_EMAIL?.trim() || DEFAULT_ADMIN_NOTIFY_EMAIL;
@@ -9437,6 +9439,86 @@ function mapSafeError(error, fallback, statusHints) {
   return json2(500, { error: fallback });
 }
 
+// src/lib/rateLimit.ts
+var RULES = {
+  /** Nina / FAB chat: every free message costs money on Groq. */
+  chat: { limit: 30, windowMs: 5 * 60 * 1e3 },
+  /** Booking creation: each attempt can occupy a calendar slot. */
+  booking: { limit: 10, windowMs: 60 * 60 * 1e3 },
+  /** Coming Soon password / Google unlock attempts. */
+  comingSoonUnlock: { limit: 10, windowMs: 15 * 60 * 1e3 }
+};
+var MAX_BUCKETS = 5e3;
+var warnedMissingIp = false;
+function buckets() {
+  if (!globalThis._tarotRateLimitBuckets) {
+    globalThis._tarotRateLimitBuckets = /* @__PURE__ */ new Map();
+  }
+  return globalThis._tarotRateLimitBuckets;
+}
+function prune(store, now) {
+  for (const [key, bucket] of store) {
+    if (bucket.resetAt <= now) store.delete(key);
+  }
+  let excess = store.size - MAX_BUCKETS;
+  for (const key of store.keys()) {
+    if (excess <= 0) break;
+    store.delete(key);
+    excess -= 1;
+  }
+}
+function clientIpFromHeaders(headers) {
+  if (!headers) return "";
+  const read = (name) => {
+    for (const [key, value] of Object.entries(headers)) {
+      if (key.toLowerCase() !== name) continue;
+      const raw = Array.isArray(value) ? value[0] : value;
+      return (raw || "").trim();
+    }
+    return "";
+  };
+  const first = read("x-forwarded-for").split(",")[0]?.trim() || "";
+  if (first) return first;
+  return read("x-real-ip") || read("cf-connecting-ip") || "";
+}
+function checkRateLimit(params) {
+  const key = (params.key || "").trim();
+  if (!key) {
+    if (!warnedMissingIp) {
+      warnedMissingIp = true;
+      console.warn(
+        "[rate-limit] client IP missing; rate limit skipped for this request"
+      );
+    }
+    return { ok: true };
+  }
+  const rule = RULES[params.scope];
+  const store = buckets();
+  const now = Date.now();
+  const bucketKey = `${params.scope}:${key}`;
+  const existing = store.get(bucketKey);
+  if (!existing || existing.resetAt <= now) {
+    if (store.size >= MAX_BUCKETS) prune(store, now);
+    store.set(bucketKey, { count: 1, resetAt: now + rule.windowMs });
+    return { ok: true };
+  }
+  if (existing.count >= rule.limit) {
+    return {
+      ok: false,
+      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1e3))
+    };
+  }
+  existing.count += 1;
+  return { ok: true };
+}
+function rateLimitBody(retryAfterSec) {
+  return {
+    error: "Troppe richieste in poco tempo. Attendi qualche minuto e riprova.",
+    code: "RATE_LIMITED",
+    retryAfterSec
+  };
+}
+
 // src/server/routes/bookings.ts
 var AVAILABILITY_DEGRADED_NOTICE = "Non riusciamo a verificare gli orari gi\xE0 prenotati in questo momento. Puoi comunque selezionare uno slot; la conferma avverr\xE0 via WhatsApp.";
 async function getBookingsAvailability(params) {
@@ -9475,7 +9557,11 @@ async function getBookingsAvailability(params) {
 }
 async function postBooking(params) {
   try {
-    const { user, body, origin } = params;
+    const { user, body, origin, ip } = params;
+    const limit = checkRateLimit({ scope: "booking", key: ip });
+    if (!limit.ok) {
+      return json2(429, rateLimitBody(limit.retryAfterSec));
+    }
     const tariffId = String(body.tariffId || "").trim();
     const tariff = resolveBookingTariff(tariffId);
     const scheduledDate = String(body.scheduledDate || "").trim();
@@ -9793,7 +9879,8 @@ async function handler(req, res) {
       const result = await postBooking({
         user: null,
         body: readBodyObject(req),
-        origin: requestOrigin(req)
+        origin: requestOrigin(req),
+        ip: clientIpFromHeaders(req.headers)
       });
       return sendJson(res, result.status, result.body);
     }

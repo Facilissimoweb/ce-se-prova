@@ -8583,6 +8583,16 @@ function mapSafeError(error, fallback, statusHints) {
   return json2(500, { error: fallback });
 }
 
+// src/lib/rateLimit.ts
+var RULES = {
+  /** Nina / FAB chat: every free message costs money on Groq. */
+  chat: { limit: 30, windowMs: 5 * 60 * 1e3 },
+  /** Booking creation: each attempt can occupy a calendar slot. */
+  booking: { limit: 10, windowMs: 60 * 60 * 1e3 },
+  /** Coming Soon password / Google unlock attempts. */
+  comingSoonUnlock: { limit: 10, windowMs: 15 * 60 * 1e3 }
+};
+
 // src/server/routes/bookings.ts
 var AVAILABILITY_DEGRADED_NOTICE = "Non riusciamo a verificare gli orari gi\xE0 prenotati in questo momento. Puoi comunque selezionare uno slot; la conferma avverr\xE0 via WhatsApp.";
 async function getBookingsAvailability(params) {

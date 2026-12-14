@@ -18,6 +18,7 @@ import {
   type NodeLikeReq,
   type NodeLikeRes,
 } from '../nodeHttp.ts';
+import { clientIpFromHeaders } from '../../lib/rateLimit.ts';
 
 export const config = { runtime: 'nodejs', maxDuration: 10 };
 
@@ -71,8 +72,16 @@ export default async function handler(req: NodeLikeReq, res: NodeLikeRes) {
         typeof body.password === 'string' ? body.password : '';
 
       const result = idToken
-        ? await postComingSoonUnlockWithGoogle({ idToken, origin })
-        : await postComingSoonUnlock({ password, origin });
+        ? await postComingSoonUnlockWithGoogle({
+            idToken,
+            origin,
+            ip: clientIpFromHeaders(req.headers),
+          })
+        : await postComingSoonUnlock({
+            password,
+            origin,
+            ip: clientIpFromHeaders(req.headers),
+          });
       if (result.setCookie) {
         res.setHeader('Set-Cookie', result.setCookie);
       }

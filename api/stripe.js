@@ -8676,8 +8676,10 @@ async function sendBookingMails(row, extras) {
   await sendZohoMails(messages);
 }
 
-// src/lib/signupNotify.ts
+// src/lib/localDemoAuth.ts
 var DEMO_RESERVED_UID = "demo-reserved-enn103";
+
+// src/lib/signupNotify.ts
 var DEFAULT_ADMIN_NOTIFY_EMAIL = "mariateresarogani@gmail.com";
 function resolveAdminNotifyEmail(env = process.env) {
   return env.ADMIN_NOTIFY_EMAIL?.trim() || env.ZOHO_STUDIO_EMAIL?.trim() || DEFAULT_ADMIN_NOTIFY_EMAIL;
