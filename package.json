@@ -32,6 +32,7 @@
     "test:maggiori-purchase-hold": "npx tsx scripts/assert-maggiori-purchase-hold.ts",
     "test:signup-notify": "npx tsx scripts/assert-signup-notify.ts",
     "test:handoff-purged": "npx tsx scripts/assert-handoff-purged-from-prod.ts",
+    "test:demo-token": "npx tsx scripts/assert-demo-token-prod-closed.ts",
     "deploy:auth-hosting": "npx --yes firebase-tools@13 deploy --only hosting --project gen-lang-client-0853491667"
   },
   "dependencies": {
