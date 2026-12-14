@@ -83,7 +83,7 @@ const en: ContentDict = {
     'We use essential technical cookies for the site to work and, only with consent, functional preferences and anonymous statistics.',
   'siteContent.privacy.modalTitle': 'Privacy and Cookie Preferences',
   'siteContent.privacy.modalIntro':
-    'Manage consent for non-essential cookies transparently. You can change your choice anytime from the footer or side rail.',
+    'Manage consent for non-essential cookies transparently. You can change your choice anytime from the footer or the Tools button.',
   'siteContent.privacy.gdprSummary':
     'Data controller: Maria Teresa Rogani — Tarot Italia (VAT 02136780430; info@tarotitalia.com). Contact and booking data are processed solely to deliver the reading and manage Stripe Checkout / Firebase Auth obligations, with no sale to third parties for marketing. Full notice: /privacy and /privacy.html.',
 };

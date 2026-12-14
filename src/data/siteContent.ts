@@ -254,7 +254,7 @@ export const siteContent = {
     modalIntro: {
       cmsKey: '[COPY: siteContent.privacy.modalIntro]',
       liveText:
-        'Gestisci in trasparenza il tuo consenso per i cookie non essenziali. Puoi modificare la scelta in qualsiasi momento dal footer o dalla barra laterale.',
+        'Gestisci in trasparenza il tuo consenso per i cookie non essenziali. Puoi modificare la scelta in qualsiasi momento dal footer o dal pulsante Strumenti.',
     },
     gdprSummary: {
       cmsKey: '[COPY: siteContent.privacy.gdprSummary]',
