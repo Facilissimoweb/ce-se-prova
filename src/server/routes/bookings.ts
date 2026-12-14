@@ -6,6 +6,7 @@ import {
   listOccupiedSlots,
 } from '../../db/repository.ts';
 import {
+  bookingHoldExpiresAt,
   isSlotAllowedForMode,
   resolveBookingMode,
   sessionModeLabel,
@@ -203,6 +204,8 @@ export async function postBooking(params: {
     }
 
     if (isStripeConfigured()) {
+      // The slot is held until this instant; Checkout closes at the same time.
+      const holdExpiresAt = bookingHoldExpiresAt();
       const booking = await createConsultationBooking({
         uid: user?.uid ?? null,
         authEmail: user?.email ?? null,
@@ -216,11 +219,13 @@ export async function postBooking(params: {
         deontologyAccepted,
         mode,
         status: 'pending_payment',
+        holdExpiresAt,
       });
 
       try {
         const checkout = await createCheckoutSession({
           customerEmail: email,
+          expiresAtUnix: Math.floor(holdExpiresAt.getTime() / 1000),
           successUrl: `${origin}/prenota?booking_stripe_session_id={CHECKOUT_SESSION_ID}`,
           cancelUrl: `${origin}/prenota?checkout=cancel&item=consultation&booking=${booking.id}`,
           lineItem: checkoutLineItemFromCatalog({

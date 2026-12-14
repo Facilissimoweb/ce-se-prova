@@ -1,4 +1,17 @@
-import { and, asc, desc, eq, gte, inArray, lte, ne, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+} from 'drizzle-orm';
 import { db, isDbConnectionFailure, resetDbPool } from './index.ts';
 import {
   consultationBookings,
@@ -22,6 +35,7 @@ export {
 } from './courseCatalog.ts';
 import { resolveBookingTariff } from '../lib/paymentCatalog.ts';
 import {
+  bookingHoldExpiresAt,
   resolveBookingMode,
   type BookingMode,
 } from '../lib/bookingRules.ts';
@@ -698,11 +712,64 @@ export async function updateDispensaProgress(params: {
 
 export type { OccupiedSlot };
 
+/**
+ * Rows that still occupy their slot: confirmed, or `pending_payment` whose hold
+ * has not expired yet. Legacy rows without `hold_expires_at` keep blocking.
+ */
+function occupiedSlotCondition() {
+  return and(
+    inArray(consultationBookings.status, ['pending_payment', 'confirmed']),
+    or(
+      eq(consultationBookings.status, 'confirmed'),
+      isNull(consultationBookings.holdExpiresAt),
+      gt(consultationBookings.holdExpiresAt, new Date())
+    )
+  );
+}
+
+/** Throttle for releaseExpiredBookingHolds (per process / isolate). */
+let lastHoldReleaseAt = 0;
+const HOLD_RELEASE_MIN_MS = 60_000;
+
+/**
+ * Cancel `pending_payment` bookings whose hold expired, so the slot is free
+ * again: the unique index `consultation_bookings_active_slot_idx` keeps
+ * counting them until they are cancelled. Throttled, so it is cheap to call on
+ * every availability and booking request.
+ */
+export async function releaseExpiredBookingHolds(
+  now: Date = new Date()
+): Promise<number> {
+  if (now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS) return 0;
+  lastHoldReleaseAt = now.getTime();
+  try {
+    const released = await db
+      .update(consultationBookings)
+      .set({ status: 'cancelled', updatedAt: now })
+      .where(
+        and(
+          eq(consultationBookings.status, 'pending_payment'),
+          isNotNull(consultationBookings.holdExpiresAt),
+          lte(consultationBookings.holdExpiresAt, now)
+        )
+      )
+      .returning({ id: consultationBookings.id });
+    if (released.length > 0) {
+      console.info(`Released ${released.length} expired booking hold(s).`);
+    }
+    return released.length;
+  } catch (error) {
+    console.error('Failed to release expired booking holds:', error);
+    return 0;
+  }
+}
+
 export async function listOccupiedSlots(
   fromIso: string,
   toIso: string
 ): Promise<OccupiedSlot[]> {
   try {
+    await releaseExpiredBookingHolds();
     const rows = await db
       .select({
         scheduledDate: consultationBookings.scheduledDate,
@@ -713,10 +780,7 @@ export async function listOccupiedSlots(
         and(
           gte(consultationBookings.scheduledDate, fromIso),
           lte(consultationBookings.scheduledDate, toIso),
-          inArray(consultationBookings.status, [
-            'pending_payment',
-            'confirmed',
-          ])
+          occupiedSlotCondition()
         )
       );
 
@@ -756,18 +820,19 @@ export async function isSlotTaken(
   scheduledTime: string,
   excludeBookingId?: number
 ): Promise<boolean> {
-  const conditions = [
-    eq(consultationBookings.scheduledDate, scheduledDate),
-    eq(consultationBookings.scheduledTime, scheduledTime),
-    inArray(consultationBookings.status, ['pending_payment', 'confirmed']),
-  ];
-  if (excludeBookingId != null) {
-    conditions.push(ne(consultationBookings.id, excludeBookingId));
-  }
   const rows = await db
     .select({ id: consultationBookings.id })
     .from(consultationBookings)
-    .where(and(...conditions))
+    .where(
+      and(
+        occupiedSlotCondition(),
+        eq(consultationBookings.scheduledDate, scheduledDate),
+        eq(consultationBookings.scheduledTime, scheduledTime),
+        excludeBookingId != null
+          ? ne(consultationBookings.id, excludeBookingId)
+          : undefined
+      )
+    )
     .limit(1);
   return rows.length > 0;
 }
@@ -786,12 +851,17 @@ export async function createConsultationBooking(params: {
   mode?: BookingMode | string;
   status?: 'pending_payment' | 'confirmed';
   stripeSessionId?: string | null;
+  /** End of the slot hold; defaults to BOOKING_HOLD_MINUTES from now. */
+  holdExpiresAt?: Date;
 }) {
   try {
     const tariff = resolveBookingTariff(params.tariffId);
     if (!tariff) {
       throw new Error('Tariffa consulto non valida.');
     }
+
+    // Free slots held by unpaid bookings that already timed out.
+    await releaseExpiredBookingHolds();
 
     if (await isSlotTaken(params.scheduledDate, params.scheduledTime)) {
       throw new Error('SLOT_TAKEN');
@@ -831,6 +901,10 @@ export async function createConsultationBooking(params: {
         status,
         stripeSessionId: params.stripeSessionId ?? null,
         paidAt: status === 'confirmed' ? new Date() : null,
+        holdExpiresAt:
+          status === 'pending_payment'
+            ? (params.holdExpiresAt ?? bookingHoldExpiresAt())
+            : null,
       })
       .returning();
 

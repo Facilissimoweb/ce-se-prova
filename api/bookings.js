@@ -7253,6 +7253,8 @@ var consultationBookings = pgTable(
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     googleCalendarEventId: text("google_calendar_event_id"),
     paidAt: timestamp("paid_at"),
+    /** `pending_payment` keeps the slot only until this instant (null = legacy row). */
+    holdExpiresAt: timestamp("hold_expires_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull()
   },
@@ -7579,6 +7581,7 @@ var SCHEMA_BOOTSTRAP_STATEMENTS = [
     stripe_payment_intent_id text,
     google_calendar_event_id text,
     paid_at timestamp,
+    hold_expires_at timestamp,
     created_at timestamp DEFAULT NOW() NOT NULL,
     updated_at timestamp DEFAULT NOW() NOT NULL
   )`,
@@ -7623,6 +7626,7 @@ var SCHEMA_BOOTSTRAP_STATEMENTS = [
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS stripe_payment_intent_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS google_calendar_event_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS paid_at timestamp`,
+  `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS hold_expires_at timestamp`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT NOW() NOT NULL`,
   // --- Indexes (idempotent) ---
   `CREATE UNIQUE INDEX IF NOT EXISTS dispense_course_module_idx
@@ -7649,7 +7653,9 @@ async function ensureBookingSchema() {
   }
   const pool = createPool();
   try {
-    await pool.query("SELECT 1 FROM consultation_bookings LIMIT 1");
+    await pool.query(
+      "SELECT hold_expires_at FROM consultation_bookings LIMIT 1"
+    );
     return;
   } catch (error) {
     if (isDbConnectionFailure(error)) {
@@ -8336,6 +8342,10 @@ function resolveBookingTariff(tariffId) {
 
 // src/lib/bookingRules.ts
 var EVENING_SLOT_HOUR = 19;
+var BOOKING_HOLD_MINUTES = 35;
+function bookingHoldExpiresAt(from = /* @__PURE__ */ new Date()) {
+  return new Date(from.getTime() + BOOKING_HOLD_MINUTES * 6e4);
+}
 function isEveningSlot(slot) {
   const hour = Number(String(slot).slice(0, 2));
   return Number.isFinite(hour) && hour >= EVENING_SLOT_HOUR;
@@ -9020,8 +9030,41 @@ async function getOrCreateUser(uid, email, displayName) {
     });
   }
 }
+function occupiedSlotCondition() {
+  return and(
+    inArray(consultationBookings.status, ["pending_payment", "confirmed"]),
+    or(
+      eq(consultationBookings.status, "confirmed"),
+      isNull(consultationBookings.holdExpiresAt),
+      gt(consultationBookings.holdExpiresAt, /* @__PURE__ */ new Date())
+    )
+  );
+}
+var lastHoldReleaseAt = 0;
+var HOLD_RELEASE_MIN_MS = 6e4;
+async function releaseExpiredBookingHolds(now = /* @__PURE__ */ new Date()) {
+  if (now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS) return 0;
+  lastHoldReleaseAt = now.getTime();
+  try {
+    const released = await db.update(consultationBookings).set({ status: "cancelled", updatedAt: now }).where(
+      and(
+        eq(consultationBookings.status, "pending_payment"),
+        isNotNull(consultationBookings.holdExpiresAt),
+        lte(consultationBookings.holdExpiresAt, now)
+      )
+    ).returning({ id: consultationBookings.id });
+    if (released.length > 0) {
+      console.info(`Released ${released.length} expired booking hold(s).`);
+    }
+    return released.length;
+  } catch (error) {
+    console.error("Failed to release expired booking holds:", error);
+    return 0;
+  }
+}
 async function listOccupiedSlots(fromIso, toIso) {
   try {
+    await releaseExpiredBookingHolds();
     const rows = await db.select({
       scheduledDate: consultationBookings.scheduledDate,
       scheduledTime: consultationBookings.scheduledTime
@@ -9029,10 +9072,7 @@ async function listOccupiedSlots(fromIso, toIso) {
       and(
         gte(consultationBookings.scheduledDate, fromIso),
         lte(consultationBookings.scheduledDate, toIso),
-        inArray(consultationBookings.status, [
-          "pending_payment",
-          "confirmed"
-        ])
+        occupiedSlotCondition()
       )
     );
     const fromDb = rows.map((row) => ({
@@ -9064,15 +9104,14 @@ async function listOccupiedSlots(fromIso, toIso) {
   }
 }
 async function isSlotTaken(scheduledDate, scheduledTime, excludeBookingId) {
-  const conditions = [
-    eq(consultationBookings.scheduledDate, scheduledDate),
-    eq(consultationBookings.scheduledTime, scheduledTime),
-    inArray(consultationBookings.status, ["pending_payment", "confirmed"])
-  ];
-  if (excludeBookingId != null) {
-    conditions.push(ne(consultationBookings.id, excludeBookingId));
-  }
-  const rows = await db.select({ id: consultationBookings.id }).from(consultationBookings).where(and(...conditions)).limit(1);
+  const rows = await db.select({ id: consultationBookings.id }).from(consultationBookings).where(
+    and(
+      occupiedSlotCondition(),
+      eq(consultationBookings.scheduledDate, scheduledDate),
+      eq(consultationBookings.scheduledTime, scheduledTime),
+      excludeBookingId != null ? ne(consultationBookings.id, excludeBookingId) : void 0
+    )
+  ).limit(1);
   return rows.length > 0;
 }
 async function createConsultationBooking(params) {
@@ -9081,6 +9120,7 @@ async function createConsultationBooking(params) {
     if (!tariff) {
       throw new Error("Tariffa consulto non valida.");
     }
+    await releaseExpiredBookingHolds();
     if (await isSlotTaken(params.scheduledDate, params.scheduledTime)) {
       throw new Error("SLOT_TAKEN");
     }
@@ -9113,7 +9153,8 @@ async function createConsultationBooking(params) {
       mode,
       status,
       stripeSessionId: params.stripeSessionId ?? null,
-      paidAt: status === "confirmed" ? /* @__PURE__ */ new Date() : null
+      paidAt: status === "confirmed" ? /* @__PURE__ */ new Date() : null,
+      holdExpiresAt: status === "pending_payment" ? params.holdExpiresAt ?? bookingHoldExpiresAt() : null
     }).returning();
     return result[0];
   } catch (error) {
@@ -9311,6 +9352,9 @@ async function createCheckoutSession(params) {
   form.set("customer_email", params.customerEmail);
   form.set("success_url", params.successUrl);
   form.set("cancel_url", params.cancelUrl);
+  if (params.expiresAtUnix) {
+    form.set("expires_at", String(Math.floor(params.expiresAtUnix)));
+  }
   form.set("line_items[0][quantity]", String(params.lineItem.quantity ?? 1));
   if ("priceId" in params.lineItem) {
     form.set("line_items[0][price]", params.lineItem.priceId);
@@ -9639,6 +9683,7 @@ async function postBooking(params) {
       return json2(400, { error: STRIPE_SECRET_KEY_CLIENT_ERROR });
     }
     if (isStripeConfigured()) {
+      const holdExpiresAt = bookingHoldExpiresAt();
       const booking = await createConsultationBooking({
         uid: user?.uid ?? null,
         authEmail: user?.email ?? null,
@@ -9651,11 +9696,13 @@ async function postBooking(params) {
         sessionIntent,
         deontologyAccepted,
         mode,
-        status: "pending_payment"
+        status: "pending_payment",
+        holdExpiresAt
       });
       try {
         const checkout = await createCheckoutSession({
           customerEmail: email,
+          expiresAtUnix: Math.floor(holdExpiresAt.getTime() / 1e3),
           successUrl: `${origin}/prenota?booking_stripe_session_id={CHECKOUT_SESSION_ID}`,
           cancelUrl: `${origin}/prenota?checkout=cancel&item=consultation&booking=${booking.id}`,
           lineItem: checkoutLineItemFromCatalog({

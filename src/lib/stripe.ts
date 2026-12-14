@@ -139,6 +139,8 @@ export async function createCheckoutSession(params: {
   cancelUrl: string;
   lineItem: StripeLineItem;
   metadata: Record<string, string>;
+  /** Epoch seconds. Checkout closes then, so it never outlives the slot hold. */
+  expiresAtUnix?: number;
 }): Promise<{ id: string; url: string }> {
   const keyIssue = diagnoseStripeSecretKey();
   if (keyIssue === 'publishable') {
@@ -157,6 +159,9 @@ export async function createCheckoutSession(params: {
   form.set('customer_email', params.customerEmail);
   form.set('success_url', params.successUrl);
   form.set('cancel_url', params.cancelUrl);
+  if (params.expiresAtUnix) {
+    form.set('expires_at', String(Math.floor(params.expiresAtUnix)));
+  }
   form.set('line_items[0][quantity]', String(params.lineItem.quantity ?? 1));
 
   if ('priceId' in params.lineItem) {

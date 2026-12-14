@@ -3,6 +3,18 @@ export const EVENING_SLOT_HOUR = 19;
 
 export type BookingMode = 'studio' | 'remote';
 
+/**
+ * How long a `pending_payment` booking keeps its slot.
+ * Stripe Checkout is given the same expiry (Stripe requires at least 30
+ * minutes), so a session never outlives the hold.
+ */
+export const BOOKING_HOLD_MINUTES = 35;
+
+/** End of the slot hold started at `from` (default: now). */
+export function bookingHoldExpiresAt(from: Date = new Date()): Date {
+  return new Date(from.getTime() + BOOKING_HOLD_MINUTES * 60_000);
+}
+
 export function isEveningSlot(slot: string): boolean {
   const hour = Number(String(slot).slice(0, 2));
   return Number.isFinite(hour) && hour >= EVENING_SLOT_HOUR;

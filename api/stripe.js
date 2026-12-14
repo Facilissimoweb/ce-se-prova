@@ -7253,6 +7253,8 @@ var consultationBookings = pgTable(
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     googleCalendarEventId: text("google_calendar_event_id"),
     paidAt: timestamp("paid_at"),
+    /** `pending_payment` keeps the slot only until this instant (null = legacy row). */
+    holdExpiresAt: timestamp("hold_expires_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull()
   },
@@ -9295,6 +9297,7 @@ var SCHEMA_BOOTSTRAP_STATEMENTS = [
     stripe_payment_intent_id text,
     google_calendar_event_id text,
     paid_at timestamp,
+    hold_expires_at timestamp,
     created_at timestamp DEFAULT NOW() NOT NULL,
     updated_at timestamp DEFAULT NOW() NOT NULL
   )`,
@@ -9339,6 +9342,7 @@ var SCHEMA_BOOTSTRAP_STATEMENTS = [
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS stripe_payment_intent_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS google_calendar_event_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS paid_at timestamp`,
+  `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS hold_expires_at timestamp`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT NOW() NOT NULL`,
   // --- Indexes (idempotent) ---
   `CREATE UNIQUE INDEX IF NOT EXISTS dispense_course_module_idx
@@ -9365,7 +9369,9 @@ async function ensureBookingSchema() {
   }
   const pool = createPool();
   try {
-    await pool.query("SELECT 1 FROM consultation_bookings LIMIT 1");
+    await pool.query(
+      "SELECT hold_expires_at FROM consultation_bookings LIMIT 1"
+    );
     return;
   } catch (error) {
     if (isDbConnectionFailure(error)) {

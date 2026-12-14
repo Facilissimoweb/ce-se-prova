@@ -7253,6 +7253,8 @@ var consultationBookings = pgTable(
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     googleCalendarEventId: text("google_calendar_event_id"),
     paidAt: timestamp("paid_at"),
+    /** `pending_payment` keeps the slot only until this instant (null = legacy row). */
+    holdExpiresAt: timestamp("hold_expires_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull()
   },
@@ -7579,6 +7581,7 @@ var SCHEMA_BOOTSTRAP_STATEMENTS = [
     stripe_payment_intent_id text,
     google_calendar_event_id text,
     paid_at timestamp,
+    hold_expires_at timestamp,
     created_at timestamp DEFAULT NOW() NOT NULL,
     updated_at timestamp DEFAULT NOW() NOT NULL
   )`,
@@ -7623,6 +7626,7 @@ var SCHEMA_BOOTSTRAP_STATEMENTS = [
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS stripe_payment_intent_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS google_calendar_event_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS paid_at timestamp`,
+  `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS hold_expires_at timestamp`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT NOW() NOT NULL`,
   // --- Indexes (idempotent) ---
   `CREATE UNIQUE INDEX IF NOT EXISTS dispense_course_module_idx
@@ -7649,7 +7653,9 @@ async function ensureBookingSchema() {
   }
   const pool = createPool();
   try {
-    await pool.query("SELECT 1 FROM consultation_bookings LIMIT 1");
+    await pool.query(
+      "SELECT hold_expires_at FROM consultation_bookings LIMIT 1"
+    );
     return;
   } catch (error) {
     if (isDbConnectionFailure(error)) {
@@ -8480,8 +8486,41 @@ function localIsoFromDateInRome(date2) {
 import nodemailer from "nodemailer";
 
 // src/db/repository.ts
+function occupiedSlotCondition() {
+  return and(
+    inArray(consultationBookings.status, ["pending_payment", "confirmed"]),
+    or(
+      eq(consultationBookings.status, "confirmed"),
+      isNull(consultationBookings.holdExpiresAt),
+      gt(consultationBookings.holdExpiresAt, /* @__PURE__ */ new Date())
+    )
+  );
+}
+var lastHoldReleaseAt = 0;
+var HOLD_RELEASE_MIN_MS = 6e4;
+async function releaseExpiredBookingHolds(now = /* @__PURE__ */ new Date()) {
+  if (now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS) return 0;
+  lastHoldReleaseAt = now.getTime();
+  try {
+    const released = await db.update(consultationBookings).set({ status: "cancelled", updatedAt: now }).where(
+      and(
+        eq(consultationBookings.status, "pending_payment"),
+        isNotNull(consultationBookings.holdExpiresAt),
+        lte(consultationBookings.holdExpiresAt, now)
+      )
+    ).returning({ id: consultationBookings.id });
+    if (released.length > 0) {
+      console.info(`Released ${released.length} expired booking hold(s).`);
+    }
+    return released.length;
+  } catch (error) {
+    console.error("Failed to release expired booking holds:", error);
+    return 0;
+  }
+}
 async function listOccupiedSlots(fromIso, toIso) {
   try {
+    await releaseExpiredBookingHolds();
     const rows = await db.select({
       scheduledDate: consultationBookings.scheduledDate,
       scheduledTime: consultationBookings.scheduledTime
@@ -8489,10 +8528,7 @@ async function listOccupiedSlots(fromIso, toIso) {
       and(
         gte(consultationBookings.scheduledDate, fromIso),
         lte(consultationBookings.scheduledDate, toIso),
-        inArray(consultationBookings.status, [
-          "pending_payment",
-          "confirmed"
-        ])
+        occupiedSlotCondition()
       )
     );
     const fromDb = rows.map((row) => ({

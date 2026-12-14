@@ -130,6 +130,8 @@ export const consultationBookings = pgTable(
     stripePaymentIntentId: text('stripe_payment_intent_id'),
     googleCalendarEventId: text('google_calendar_event_id'),
     paidAt: timestamp('paid_at'),
+    /** `pending_payment` keeps the slot only until this instant (null = legacy row). */
+    holdExpiresAt: timestamp('hold_expires_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },

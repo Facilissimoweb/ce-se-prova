@@ -8729,6 +8729,8 @@ var init_schema2 = __esm({
         stripePaymentIntentId: text("stripe_payment_intent_id"),
         googleCalendarEventId: text("google_calendar_event_id"),
         paidAt: timestamp("paid_at"),
+        /** `pending_payment` keeps the slot only until this instant (null = legacy row). */
+        holdExpiresAt: timestamp("hold_expires_at"),
         createdAt: timestamp("created_at").defaultNow().notNull(),
         updatedAt: timestamp("updated_at").defaultNow().notNull()
       },
@@ -9666,6 +9668,9 @@ var init_paymentCatalog = __esm({
 });
 
 // src/lib/bookingRules.ts
+function bookingHoldExpiresAt(from = /* @__PURE__ */ new Date()) {
+  return new Date(from.getTime() + BOOKING_HOLD_MINUTES * 6e4);
+}
 function isEveningSlot(slot) {
   const hour = Number(String(slot).slice(0, 2));
   return Number.isFinite(hour) && hour >= EVENING_SLOT_HOUR;
@@ -9682,10 +9687,11 @@ function sessionModeLabel(mode, slot) {
   }
   return base;
 }
-var EVENING_SLOT_HOUR;
+var EVENING_SLOT_HOUR, BOOKING_HOLD_MINUTES;
 var init_bookingRules = __esm({
   "src/lib/bookingRules.ts"() {
     EVENING_SLOT_HOUR = 19;
+    BOOKING_HOLD_MINUTES = 35;
   }
 });
 
@@ -10388,6 +10394,7 @@ __export(repository_exports, {
   listOccupiedSlots: () => listOccupiedSlots,
   listUserNotes: () => listUserNotes,
   recordDialogueInteraction: () => recordDialogueInteraction,
+  releaseExpiredBookingHolds: () => releaseExpiredBookingHolds,
   unlockDialogueTimePack: () => unlockDialogueTimePack,
   updateDispensaProgress: () => updateDispensaProgress,
   updateUserNote: () => updateUserNote,
@@ -10797,8 +10804,39 @@ async function updateDispensaProgress(params) {
     });
   }
 }
+function occupiedSlotCondition() {
+  return and(
+    inArray(consultationBookings.status, ["pending_payment", "confirmed"]),
+    or(
+      eq(consultationBookings.status, "confirmed"),
+      isNull(consultationBookings.holdExpiresAt),
+      gt(consultationBookings.holdExpiresAt, /* @__PURE__ */ new Date())
+    )
+  );
+}
+async function releaseExpiredBookingHolds(now = /* @__PURE__ */ new Date()) {
+  if (now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS) return 0;
+  lastHoldReleaseAt = now.getTime();
+  try {
+    const released = await db.update(consultationBookings).set({ status: "cancelled", updatedAt: now }).where(
+      and(
+        eq(consultationBookings.status, "pending_payment"),
+        isNotNull(consultationBookings.holdExpiresAt),
+        lte(consultationBookings.holdExpiresAt, now)
+      )
+    ).returning({ id: consultationBookings.id });
+    if (released.length > 0) {
+      console.info(`Released ${released.length} expired booking hold(s).`);
+    }
+    return released.length;
+  } catch (error) {
+    console.error("Failed to release expired booking holds:", error);
+    return 0;
+  }
+}
 async function listOccupiedSlots(fromIso, toIso) {
   try {
+    await releaseExpiredBookingHolds();
     const rows = await db.select({
       scheduledDate: consultationBookings.scheduledDate,
       scheduledTime: consultationBookings.scheduledTime
@@ -10806,10 +10844,7 @@ async function listOccupiedSlots(fromIso, toIso) {
       and(
         gte(consultationBookings.scheduledDate, fromIso),
         lte(consultationBookings.scheduledDate, toIso),
-        inArray(consultationBookings.status, [
-          "pending_payment",
-          "confirmed"
-        ])
+        occupiedSlotCondition()
       )
     );
     const fromDb = rows.map((row) => ({
@@ -10841,15 +10876,14 @@ async function listOccupiedSlots(fromIso, toIso) {
   }
 }
 async function isSlotTaken(scheduledDate, scheduledTime, excludeBookingId) {
-  const conditions = [
-    eq(consultationBookings.scheduledDate, scheduledDate),
-    eq(consultationBookings.scheduledTime, scheduledTime),
-    inArray(consultationBookings.status, ["pending_payment", "confirmed"])
-  ];
-  if (excludeBookingId != null) {
-    conditions.push(ne(consultationBookings.id, excludeBookingId));
-  }
-  const rows = await db.select({ id: consultationBookings.id }).from(consultationBookings).where(and(...conditions)).limit(1);
+  const rows = await db.select({ id: consultationBookings.id }).from(consultationBookings).where(
+    and(
+      occupiedSlotCondition(),
+      eq(consultationBookings.scheduledDate, scheduledDate),
+      eq(consultationBookings.scheduledTime, scheduledTime),
+      excludeBookingId != null ? ne(consultationBookings.id, excludeBookingId) : void 0
+    )
+  ).limit(1);
   return rows.length > 0;
 }
 async function createConsultationBooking(params) {
@@ -10858,6 +10892,7 @@ async function createConsultationBooking(params) {
     if (!tariff) {
       throw new Error("Tariffa consulto non valida.");
     }
+    await releaseExpiredBookingHolds();
     if (await isSlotTaken(params.scheduledDate, params.scheduledTime)) {
       throw new Error("SLOT_TAKEN");
     }
@@ -10890,7 +10925,8 @@ async function createConsultationBooking(params) {
       mode,
       status,
       stripeSessionId: params.stripeSessionId ?? null,
-      paidAt: status === "confirmed" ? /* @__PURE__ */ new Date() : null
+      paidAt: status === "confirmed" ? /* @__PURE__ */ new Date() : null,
+      holdExpiresAt: status === "pending_payment" ? params.holdExpiresAt ?? bookingHoldExpiresAt() : null
     }).returning();
     return result[0];
   } catch (error) {
@@ -11141,7 +11177,7 @@ async function unlockDialogueTimePack(params) {
     purchase: purchaseRows[0]
   };
 }
-var FREE_TRIAL_SECONDS, DIALOGUE_PACK_CATALOG;
+var lastHoldReleaseAt, HOLD_RELEASE_MIN_MS, FREE_TRIAL_SECONDS, DIALOGUE_PACK_CATALOG;
 var init_repository = __esm({
   "src/db/repository.ts"() {
     init_drizzle_orm();
@@ -11158,6 +11194,8 @@ var init_repository = __esm({
     init_maggioriPurchaseMode();
     init_courseCatalog();
     init_signupNotify();
+    lastHoldReleaseAt = 0;
+    HOLD_RELEASE_MIN_MS = 6e4;
     FREE_TRIAL_SECONDS = 300;
     DIALOGUE_PACK_CATALOG = {
       "5m": {
