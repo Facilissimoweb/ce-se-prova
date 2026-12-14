@@ -299,25 +299,25 @@ export function TopBar({
             : 'sticky top-0 z-50'
         } ${HEADER_HEIGHT_CLASS} bg-[#12100E]/90 backdrop-blur-md border-b border-[#D4AF37]/15`}
       >
-        <div className="max-w-6xl mx-auto h-full px-4 md:px-8 lg:px-12 flex items-center justify-between gap-2.5 md:gap-8">
+        <div className="max-w-7xl mx-auto h-full px-4 md:px-8 lg:px-12 flex items-center justify-between gap-2.5 md:gap-6">
           {/* Zone 1: Single-line Brand Wordmark + Nav mark */}
           <button
             type="button"
             data-nowrap-keep
             onClick={() => handleMobileSelect('home')}
-            className="flex items-center gap-2 md:gap-3.5 text-left whitespace-nowrap shrink min-w-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-lg py-1"
+            className="flex shrink-0 items-center gap-2 md:gap-3.5 text-left whitespace-nowrap group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-lg py-1"
             aria-label={t('nav.homeAria')}
           >
             {/* Mobile 72 / desktop 68 — readable next to wordmark, not crowding Prenota */}
             <TarotNavLogo className="h-[4.5rem] w-[4.5rem] md:h-[4.25rem] md:w-[4.25rem] shrink-0 transition-transform duration-200 group-hover:scale-105" />
-            <span className="font-display text-base md:text-lg tracking-[0.08em] text-[#F4F1EA] font-medium truncate">
+            <span className="font-display text-base md:text-lg tracking-[0.08em] text-[#F4F1EA] font-medium whitespace-nowrap">
               Tarot Italia
             </span>
           </button>
 
           {/* Zone 2: Desktop Single-Line Navigation Links (ENN-240 — clearer weight vs Prenota) */}
           <nav
-            className="hidden md:flex items-center gap-3.5 lg:gap-6 xl:gap-7"
+            className="hidden md:flex items-center gap-2.5 lg:gap-4 xl:gap-5"
             aria-label={t('nav.aria')}
           >
             {navItems.map((item) => {

@@ -114,43 +114,6 @@ export function HomeSectionBookmarks({ visible }: Props) {
           </nav>
         </div>
       </div>
-
-      {/* Right-edge bookmark tabs — avoid FloatingSideRail (xl:right-6) */}
-      <aside
-        aria-label={t('home.bookmarksAria')}
-        className="pointer-events-none fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 flex-col gap-2 md:flex xl:right-[4.75rem]"
-      >
-        {bookmarks.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeId === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => scrollToSection(item.id)}
-              aria-current={isActive ? 'true' : undefined}
-              title={item.label}
-              className={`pointer-events-auto group flex items-center gap-2 rounded-l-lg border border-r-0 py-3 pl-2.5 pr-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
-                isActive
-                  ? 'border-[#D4AF37]/45 bg-[#D4AF37]/18 text-[#D4AF37]'
-                  : 'border-[#D4AF37]/22 bg-[#151311]/88 text-[#A39B93] hover:border-[#D4AF37]/40 hover:bg-[#D4AF37]/10 hover:text-[#F4F1EA]'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span
-                className="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] opacity-0 transition-all duration-200 group-hover:max-w-[7rem] group-hover:opacity-100 group-focus-visible:max-w-[7rem] group-focus-visible:opacity-100"
-                style={
-                  isActive
-                    ? { maxWidth: '7rem', opacity: 1 }
-                    : undefined
-                }
-              >
-                {item.shortLabel}
-              </span>
-            </button>
-          );
-        })}
-      </aside>
     </>
   );
 }

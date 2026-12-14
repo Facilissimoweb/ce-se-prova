@@ -56,6 +56,7 @@ const divider = (
 export function StickyContactBar() {
   return (
     <nav
+      id="ti-contact-dock"
       aria-label="Contatti rapidi"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6"
     >

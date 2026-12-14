@@ -4,10 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { ConsultationTariff, CourseId, ScreenId } from './types/handoff';
 import { isCourseSlugPubliclyPresented } from './lib/coursePresentation';
 import { AuthProvider } from './context/AuthContext';
-import {
-  FloatingSideRail,
-  TopBar,
-} from './components/NavigationChrome';
+import { TopBar } from './components/NavigationChrome';
 import { HandoffDrawer } from './components/HandoffDrawer';
 import { AccessibilityFab } from './components/AccessibilityFab';
 import { BackToTopFab } from './components/BackToTopFab';
@@ -702,17 +699,6 @@ function AppBody() {
             </div>
           </div>
         </footer>
-
-        <FloatingSideRail
-          onNavigate={handleNavigate}
-          onOpenPrivacy={() => setIsPrivacyOpen(true)}
-          onOpenHandoff={
-            import.meta.env.DEV
-              ? () => setIsHandoffOpen(true)
-              : undefined
-          }
-          showCmsKeys={cmsKeysVisible}
-        />
 
         {import.meta.env.DEV ? (
           <HandoffDrawer

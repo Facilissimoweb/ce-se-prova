@@ -102,58 +102,59 @@ export function PrivacyCookiesWidget({
 
       {!savedPrefs && !isModalOpen && (
         <aside
+          data-consent-banner
           aria-label="Avviso Cookie e Privacy"
-          className="fixed bottom-20 left-4 right-4 md:bottom-6 md:left-6 md:right-auto md:w-[410px] z-40 glass-tier-2 rounded-2xl p-5 border border-[#D4AF37]/30"
+          className="fixed bottom-3 left-3 right-3 z-40 rounded-xl border border-[#D4AF37]/30 glass-tier-2 p-2.5 md:bottom-4 md:left-4 md:right-auto md:w-[22rem] md:p-3"
         >
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Cookie
-                  className="w-4 h-4 text-[#D4AF37] shrink-0"
-                  aria-hidden="true"
-                />
-                <h2 className="font-display text-sm md:text-base text-[#F4F1EA]">
+          <div className="flex items-start gap-2">
+            <Cookie
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF37]"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-[13px] leading-tight text-[#F4F1EA]">
                   <CopyText
                     entry={siteContent.privacy.bannerTitle}
                     showKeys={showCmsKeys}
                   />
                 </h2>
+                <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.08em] text-[#A39B93]">
+                  GDPR
+                </span>
               </div>
-              <span className="text-[11px] font-medium text-[#A39B93]">
-                GDPR
-              </span>
-            </div>
 
-            <p className="text-xs leading-relaxed text-[#A39B93]">
-              <CopyText
-                entry={siteContent.privacy.bannerBody}
-                showKeys={showCmsKeys}
-              />
-            </p>
+              <p className="mt-1 hidden text-[11px] leading-snug text-[#A39B93] md:block">
+                <CopyText
+                  entry={siteContent.privacy.bannerBody}
+                  showKeys={showCmsKeys}
+                />
+              </p>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => persistPreferences(true, true, true)}
-                className="btn-primary px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-semibold whitespace-nowrap"
-              >
-                Accetta Tutti
-              </button>
-              <button
-                type="button"
-                onClick={() => persistPreferences(false, false, false)}
-                className="btn-secondary px-3.5 py-2 min-h-[40px] rounded-lg text-xs font-medium whitespace-nowrap"
-              >
-                Solo Necessari
-              </button>
-              <button
-                type="button"
-                onClick={onOpenModal}
-                className="px-3 py-2 min-h-[40px] rounded-lg text-xs font-medium text-[#D4AF37] hover:text-[#E6C65C] inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                Preferenze
-              </button>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => persistPreferences(true, true, true)}
+                  className="btn-primary min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap"
+                >
+                  Accetta Tutti
+                </button>
+                <button
+                  type="button"
+                  onClick={() => persistPreferences(false, false, false)}
+                  className="btn-secondary min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-medium whitespace-nowrap"
+                >
+                  Solo Necessari
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenModal}
+                  className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-medium text-[#D4AF37] transition-colors hover:text-[#E6C65C]"
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                  Preferenze
+                </button>
+              </div>
             </div>
           </div>
         </aside>

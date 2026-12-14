@@ -46,11 +46,13 @@ export function langFromNavigator(): SiteLang | null {
 }
 
 /**
- * Resolution order for Phase 1:
+ * Resolution order for Phase 1 — Italian first:
  * 1. `?lang=` (shareable / SEO-friendly without translating pathnames)
- * 2. localStorage preference
- * 3. browser language (if supported)
- * 4. Italian default
+ * 2. localStorage preference (only after an explicit choice)
+ * 3. Italian default
+ *
+ * The browser language is NOT used: the site opens in Italian, and the
+ * visitor changes language only through the Traduci control.
  */
 export function detectSiteLang(search?: string): SiteLang {
   const fromQuery =
@@ -63,9 +65,6 @@ export function detectSiteLang(search?: string): SiteLang {
 
   const fromStorage = langFromStorage();
   if (fromStorage) return fromStorage;
-
-  const fromNav = langFromNavigator();
-  if (fromNav) return fromNav;
 
   return DEFAULT_LANG;
 }
