@@ -8737,7 +8737,10 @@ var init_schema2 = __esm({
       (table) => [
         uniqueIndex("consultation_bookings_stripe_session_idx").on(
           table.stripeSessionId
-        )
+        ),
+        // Two active bookings cannot share a slot. Keep in sync with
+        // src/db/ensureBookingSchema.ts and sql/bootstrap-schema.sql.
+        uniqueIndex("consultation_bookings_active_slot_idx").on(table.scheduledDate, table.scheduledTime).where(sql`status IN ('pending_payment', 'confirmed')`)
       ]
     );
     dialogueSessions = pgTable("dialogue_sessions", {
