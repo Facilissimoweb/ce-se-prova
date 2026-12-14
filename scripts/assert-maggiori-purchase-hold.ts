@@ -121,11 +121,6 @@ assert(
   'App gates Handoff/CMS footer + drawer behind import.meta.env.DEV (ENN-243)'
 );
 assert(
-  app.includes('import.meta.env.DEV') &&
-    app.includes('setIsHandoffOpen(true)'),
-  'FloatingSideRail handoff only wired when import.meta.env.DEV'
-);
-assert(
   !app.includes('canShowOwnerDebugUi') &&
     !app.includes('ownerDebugUi'),
   'App no longer uses owner-email debug gate (ENN-243)'

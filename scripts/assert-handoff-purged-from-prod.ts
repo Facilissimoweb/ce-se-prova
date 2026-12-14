@@ -56,8 +56,8 @@ const rail = readFileSync(
   'utf8'
 );
 assert(
-  rail.includes('import.meta.env.DEV') && rail.includes('onOpenHandoff'),
-  'src: rail Code/handoff button gated by import.meta.env.DEV'
+  !rail.includes('onOpenHandoff') && !rail.includes('import.meta.env.DEV'),
+  'src: NavigationChrome carries no handoff/DEV wiring (FloatingSideRail removed)'
 );
 
 const ownerDebug = readFileSync(

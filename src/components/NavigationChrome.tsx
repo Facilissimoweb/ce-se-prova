@@ -4,14 +4,12 @@ import {
   BookOpen,
   Calendar,
   ChevronDown,
-  Code2,
   Compass,
   Lock,
   MapPin,
   Menu,
   MessageCircle,
   Newspaper,
-  ShieldCheck,
   Sparkles,
   User,
   X,
@@ -613,77 +611,5 @@ export function TopBar({
         </div>
       )}
     </>
-  );
-}
-
-interface FloatingSideRailProps {
-  onNavigate: (screen: ScreenId) => void;
-  onOpenPrivacy: () => void;
-  /** ENN-243 — Vite DEV only; omit in production (dead-code eliminated). */
-  onOpenHandoff?: () => void;
-  showCmsKeys?: boolean;
-}
-
-/**
- * ENN-240 — Desktop (xl+) quick tools only: booking + dialogo + privacy.
- * Contacts live in StickyContactBar; Area personale lives in the top nav.
- * Handoff/CMS Code button is DEV-only (ENN-243) — never on production builds.
- */
-export function FloatingSideRail({
-  onNavigate,
-  onOpenPrivacy,
-  onOpenHandoff,
-  showCmsKeys = false,
-}: FloatingSideRailProps) {
-  const { t } = useTranslation('common');
-  return (
-    <aside
-      className="ti-rail-side hidden xl:flex fixed right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-center gap-2 p-2 rounded-full glass-tier-2"
-      aria-label={t('rail.aria')}
-    >
-      <button
-        type="button"
-        onClick={() => onNavigate('booking')}
-        title={t('rail.book')}
-        aria-label={t('rail.book')}
-        className="w-11 h-11 rounded-full flex items-center justify-center text-[#D4AF37] hover:bg-[#D4AF37]/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
-      >
-        <Calendar className="w-5 h-5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onNavigate('chat')}
-        title={t('rail.dialogo')}
-        aria-label={t('rail.dialogo')}
-        className="w-11 h-11 rounded-full flex items-center justify-center text-[#F4F1EA] hover:text-[#D4AF37] hover:bg-[#D4AF37]/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
-      >
-        <MessageCircle className="w-5 h-5" />
-      </button>
-      <div className="w-6 h-px bg-[#D4AF37]/25 my-0.5" aria-hidden="true" />
-      <button
-        type="button"
-        onClick={onOpenPrivacy}
-        title={t('rail.privacy')}
-        aria-label={t('rail.privacy')}
-        className="w-11 h-11 rounded-full flex items-center justify-center text-[#A39B93] hover:text-[#D4AF37] hover:bg-[#D4AF37]/15 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
-      >
-        <ShieldCheck className="w-4 h-4" />
-      </button>
-      {import.meta.env.DEV && typeof onOpenHandoff === 'function' ? (
-        <button
-          type="button"
-          onClick={onOpenHandoff}
-          title="Apri specifiche CMS e Handoff (solo DEV)"
-          aria-label="Apri specifiche CMS e Handoff (solo DEV)"
-          className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] ${
-            showCmsKeys
-              ? 'bg-[#D4AF37] text-[#12100E]'
-              : 'text-[#A39B93] hover:text-[#D4AF37] hover:bg-[#D4AF37]/15'
-          }`}
-        >
-          <Code2 className="w-4 h-4" />
-        </button>
-      ) : null}
-    </aside>
   );
 }
