@@ -1,3 +1,4 @@
+import { GT_ENABLED } from '../lib/googleTranslateEnabled';
 import {
   DEFAULT_LANG,
   isSiteLang,
@@ -19,14 +20,17 @@ export function langFromSearch(search: string): SiteLang | null {
 }
 
 /**
- * Resolution order — Italian first:
- * 1. `?lang=` (shareable / SEO-friendly without translating pathnames)
- * 2. Italian
+ * Resolution order:
+ * 1. Italian while Traduci is frozen — one language, so the visible text and
+ *    `<html lang>` cannot contradict each other
+ * 2. once GT_ENABLED is true: `?lang=` (shareable / SEO-friendly without
+ *    translating pathnames), then Italian
  *
- * The browser language is not used and no choice is remembered: while
- * Traduci is frozen, the site is Italian unless the URL asks otherwise.
+ * The browser language is never used and no choice is stored.
  */
 export function detectSiteLang(search?: string): SiteLang {
+  if (!GT_ENABLED) return DEFAULT_LANG;
+
   const raw =
     typeof search === 'string'
       ? search
