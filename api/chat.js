@@ -10814,8 +10814,13 @@ function occupiedSlotCondition() {
     )
   );
 }
-async function releaseExpiredBookingHolds(now = /* @__PURE__ */ new Date()) {
-  if (now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS) return 0;
+function pgErrorCode(error) {
+  return error && typeof error === "object" && "code" in error ? String(error.code ?? "") : "";
+}
+async function releaseExpiredBookingHolds(options = {}) {
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  const throttled = now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS;
+  if (throttled && !options.force) return 0;
   lastHoldReleaseAt = now.getTime();
   try {
     const released = await db.update(consultationBookings).set({ status: "cancelled", updatedAt: now }).where(
@@ -10910,7 +10915,7 @@ async function createConsultationBooking(params) {
       params.scheduledTime
     );
     const status = params.status || "pending_payment";
-    const result = await db.insert(consultationBookings).values({
+    const values = {
       userId: dbUserId,
       tariffId: tariff.id,
       durationMinutes: tariff.durationMinutes,
@@ -10927,15 +10932,24 @@ async function createConsultationBooking(params) {
       stripeSessionId: params.stripeSessionId ?? null,
       paidAt: status === "confirmed" ? /* @__PURE__ */ new Date() : null,
       holdExpiresAt: status === "pending_payment" ? params.holdExpiresAt ?? bookingHoldExpiresAt() : null
-    }).returning();
+    };
+    const insertBooking = () => db.insert(consultationBookings).values(values).returning();
+    let result;
+    try {
+      result = await insertBooking();
+    } catch (error) {
+      if (pgErrorCode(error) !== "23505") throw error;
+      const released = await releaseExpiredBookingHolds({ force: true });
+      if (released === 0) throw error;
+      result = await insertBooking();
+    }
     return result[0];
   } catch (error) {
     console.error("Failed to create booking:", error);
     if (error instanceof Error && (error.message === "Tariffa consulto non valida." || error.message === "SLOT_TAKEN")) {
       throw error;
     }
-    const pgCode = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-    if (pgCode === "23505") {
+    if (pgErrorCode(error) === "23505") {
       throw new Error("SLOT_TAKEN");
     }
     throw new Error("Impossibile registrare la prenotazione.", { cause: error });

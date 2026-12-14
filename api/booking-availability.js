@@ -8498,8 +8498,10 @@ function occupiedSlotCondition() {
 }
 var lastHoldReleaseAt = 0;
 var HOLD_RELEASE_MIN_MS = 6e4;
-async function releaseExpiredBookingHolds(now = /* @__PURE__ */ new Date()) {
-  if (now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS) return 0;
+async function releaseExpiredBookingHolds(options = {}) {
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  const throttled = now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS;
+  if (throttled && !options.force) return 0;
   lastHoldReleaseAt = now.getTime();
   try {
     const released = await db.update(consultationBookings).set({ status: "cancelled", updatedAt: now }).where(

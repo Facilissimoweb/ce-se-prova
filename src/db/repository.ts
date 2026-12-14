@@ -731,16 +731,29 @@ function occupiedSlotCondition() {
 let lastHoldReleaseAt = 0;
 const HOLD_RELEASE_MIN_MS = 60_000;
 
+/** Postgres error code (`23505` = unique violation), without pg types. */
+function pgErrorCode(error: unknown): string {
+  return error && typeof error === 'object' && 'code' in error
+    ? String((error as { code?: unknown }).code ?? '')
+    : '';
+}
+
 /**
  * Cancel `pending_payment` bookings whose hold expired, so the slot is free
  * again: the unique index `consultation_bookings_active_slot_idx` keeps
- * counting them until they are cancelled. Throttled, so it is cheap to call on
- * every availability and booking request.
+ * counting them until they are cancelled.
+ *
+ * Throttled to once a minute per process, so it is cheap to call on every
+ * availability and booking request. Pass `force` to bypass the throttle: the
+ * booking INSERT needs it after a unique violation, because an expired hold the
+ * throttled run skipped would otherwise read as "slot taken".
  */
 export async function releaseExpiredBookingHolds(
-  now: Date = new Date()
+  options: { now?: Date; force?: boolean } = {}
 ): Promise<number> {
-  if (now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS) return 0;
+  const now = options.now ?? new Date();
+  const throttled = now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS;
+  if (throttled && !options.force) return 0;
   lastHoldReleaseAt = now.getTime();
   try {
     const released = await db
@@ -883,30 +896,42 @@ export async function createConsultationBooking(params: {
     );
     const status = params.status || 'pending_payment';
 
-    const result = await db
-      .insert(consultationBookings)
-      .values({
-        userId: dbUserId,
-        tariffId: tariff.id,
-        durationMinutes: tariff.durationMinutes,
-        priceEur: tariff.priceEur,
-        scheduledDate: params.scheduledDate,
-        scheduledTime: params.scheduledTime,
-        fullName: params.fullName,
-        email: params.email,
-        phoneWhatsapp: params.phoneWhatsApp,
-        sessionIntent: params.sessionIntent,
-        deontologyAccepted: params.deontologyAccepted,
-        mode,
-        status,
-        stripeSessionId: params.stripeSessionId ?? null,
-        paidAt: status === 'confirmed' ? new Date() : null,
-        holdExpiresAt:
-          status === 'pending_payment'
-            ? (params.holdExpiresAt ?? bookingHoldExpiresAt())
-            : null,
-      })
-      .returning();
+    const values = {
+      userId: dbUserId,
+      tariffId: tariff.id,
+      durationMinutes: tariff.durationMinutes,
+      priceEur: tariff.priceEur,
+      scheduledDate: params.scheduledDate,
+      scheduledTime: params.scheduledTime,
+      fullName: params.fullName,
+      email: params.email,
+      phoneWhatsapp: params.phoneWhatsApp,
+      sessionIntent: params.sessionIntent,
+      deontologyAccepted: params.deontologyAccepted,
+      mode,
+      status,
+      stripeSessionId: params.stripeSessionId ?? null,
+      paidAt: status === 'confirmed' ? new Date() : null,
+      holdExpiresAt:
+        status === 'pending_payment'
+          ? (params.holdExpiresAt ?? bookingHoldExpiresAt())
+          : null,
+    };
+    const insertBooking = () =>
+      db.insert(consultationBookings).values(values).returning();
+
+    let result: (typeof consultationBookings.$inferSelect)[];
+    try {
+      result = await insertBooking();
+    } catch (error) {
+      if (pgErrorCode(error) !== '23505') throw error;
+      // The active-slot index may still count an expired pending hold that the
+      // throttled cleanup has not reached yet. Release now and retry once: when
+      // nothing was released the slot really is taken.
+      const released = await releaseExpiredBookingHolds({ force: true });
+      if (released === 0) throw error;
+      result = await insertBooking();
+    }
 
     return result[0];
   } catch (error) {
@@ -918,11 +943,7 @@ export async function createConsultationBooking(params: {
     ) {
       throw error;
     }
-    const pgCode =
-      error && typeof error === 'object' && 'code' in error
-        ? String((error as { code?: string }).code)
-        : '';
-    if (pgCode === '23505') {
+    if (pgErrorCode(error) === '23505') {
       throw new Error('SLOT_TAKEN');
     }
     throw new Error('Impossibile registrare la prenotazione.', { cause: error });
