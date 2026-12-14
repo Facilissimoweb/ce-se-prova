@@ -1,5 +1,6 @@
 import React from 'react';
 import { Mail, Phone } from 'lucide-react';
+import { useConsentBannerOpen } from '../hooks/useConsentBannerOpen';
 import {
   SITE_EMAIL,
   SITE_PHONE_DISPLAY,
@@ -54,9 +55,13 @@ const divider = (
  * True viewport center; left tools (mobile Strumenti / desktop FAB stack) stay clear.
  */
 export function StickyContactBar() {
+  const consentBannerOpen = useConsentBannerOpen();
+
+  // The consent banner owns the bottom edge while it is on screen.
+  if (consentBannerOpen) return null;
+
   return (
     <nav
-      id="ti-contact-dock"
       aria-label="Contatti rapidi"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6"
     >

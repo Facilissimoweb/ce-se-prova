@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ShoppingBag } from 'lucide-react';
+import { useConsentBannerOpen } from '../hooks/useConsentBannerOpen';
 import { resolveGtCriticalLabel } from '../lib/gtCriticalUi';
 import { normalizeGoogTransLang } from '../lib/gtLangCodes';
 import {
@@ -22,6 +23,7 @@ type Props = {
  */
 export function BookSessionFab({ onBook }: Props) {
   const [lang, setLang] = useState(GT_PAGE_LANG);
+  const consentBannerOpen = useConsentBannerOpen();
 
   useEffect(() => {
     const sync = () =>
@@ -39,6 +41,9 @@ export function BookSessionFab({ onBook }: Props) {
     lang,
     'bookSession'
   );
+
+  // The consent banner owns the bottom edge while it is on screen.
+  if (consentBannerOpen) return null;
 
   return (
     <button

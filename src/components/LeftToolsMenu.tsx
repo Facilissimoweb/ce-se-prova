@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import { Plus, X } from 'lucide-react';
+import { useConsentBannerOpen } from '../hooks/useConsentBannerOpen';
 
 type LeftToolsMenuContextValue = {
   toolsOpen: boolean;
@@ -95,8 +96,9 @@ export const LEFT_TOOLS_MENU_ID = 'left-tools-menu';
 
 export function ToolsFab() {
   const { toolsOpen, toggleTools, isCompact } = useLeftToolsMenu();
+  const consentBannerOpen = useConsentBannerOpen();
 
-  if (!isCompact) return null;
+  if (!isCompact || consentBannerOpen) return null;
 
   return (
     <button

@@ -32,6 +32,7 @@ import { NinaMessageBody } from './chat/NinaMessageBody';
 import { GtCriticalLabel } from './GtCriticalLabel';
 import { GtSafeBoundary } from './GtSafeBoundary';
 import { useLeftToolsMenu } from './LeftToolsMenu';
+import { useConsentBannerOpen } from '../hooks/useConsentBannerOpen';
 
 /**
  * Thread turns. `skipGt` marks copy already localized for googtrans
@@ -153,6 +154,7 @@ export function ChatFab() {
   const [sendError, setSendError] = useState<string | null>(null);
   const [showStudioCta, setShowStudioCta] = useState(false);
   const { isCompact, setToolsOpen } = useLeftToolsMenu();
+  const consentBannerOpen = useConsentBannerOpen();
   const entitlement = useCourseEntitlement('arcani-maggiori');
   const { getIdToken } = useAuth();
   const canUseStudio = entitlement.owns;
@@ -554,21 +556,24 @@ export function ChatFab() {
 
   return (
     <>
-      <button
-        type="button"
-        id="nina-chat-fab"
-        onClick={() => {
-          setOpen((prev) => !prev);
-          if (isCompact) setToolsOpen(false);
-        }}
-        aria-label={titleLabel}
-        aria-expanded={open}
-        aria-controls={panelId}
-        title={titleLabel}
-        className="fixed bottom-24 left-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-[#D4AF37]/30 bg-[#151311]/92 text-[#D4AF37] shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md transition-colors hover:border-[#D4AF37] hover:bg-[#D4AF37]/15 hover:text-[#E6C65C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] md:bottom-[5.75rem] md:left-6"
-      >
-        <NinaCardAvatar className="h-5 w-5" />
-      </button>
+      {/* Consent banner owns the bottom-left corner while it is on screen. */}
+      {!consentBannerOpen && (
+        <button
+          type="button"
+          id="nina-chat-fab"
+          onClick={() => {
+            setOpen((prev) => !prev);
+            if (isCompact) setToolsOpen(false);
+          }}
+          aria-label={titleLabel}
+          aria-expanded={open}
+          aria-controls={panelId}
+          title={titleLabel}
+          className="fixed bottom-24 left-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-[#D4AF37]/30 bg-[#151311]/92 text-[#D4AF37] shadow-[0_8px_24px_rgba(0,0,0,0.35)] backdrop-blur-md transition-colors hover:border-[#D4AF37] hover:bg-[#D4AF37]/15 hover:text-[#E6C65C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] md:bottom-[5.75rem] md:left-6"
+        >
+          <NinaCardAvatar className="h-5 w-5" />
+        </button>
+      )}
 
       {open && (
         <div

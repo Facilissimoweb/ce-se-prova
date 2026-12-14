@@ -9,6 +9,7 @@ import {
 } from '../lib/cookieConsent';
 import { CopyText } from './CopyText';
 import { useLeftToolFabVisible, useLeftToolsMenu } from './LeftToolsMenu';
+import { CONSENT_BANNER_BODY_ATTR } from '../hooks/useConsentBannerOpen';
 import { TarotEmblemLogo } from './TarotEmblem';
 
 export {
@@ -79,6 +80,15 @@ export function PrivacyCookiesWidget({
     onCloseModal();
   };
 
+  /** Banner on screen — the marker every floating control reads. */
+  const showBanner = hydrated && !savedPrefs && !isModalOpen;
+
+  useEffect(() => {
+    if (!showBanner) return;
+    document.body.setAttribute(CONSENT_BANNER_BODY_ATTR, '');
+    return () => document.body.removeAttribute(CONSENT_BANNER_BODY_ATTR);
+  }, [showBanner]);
+
   if (!hydrated) return null;
 
   const showReopenFab = Boolean(savedPrefs) && !isModalOpen;
@@ -102,7 +112,6 @@ export function PrivacyCookiesWidget({
 
       {!savedPrefs && !isModalOpen && (
         <aside
-          data-consent-banner
           aria-label="Avviso Cookie e Privacy"
           className="fixed bottom-3 left-3 right-3 z-40 rounded-xl border border-[#D4AF37]/30 glass-tier-2 p-2.5 md:bottom-4 md:left-4 md:right-auto md:w-[22rem] md:p-3"
         >

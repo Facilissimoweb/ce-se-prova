@@ -1012,19 +1012,6 @@ html.a11y-reduce-motion .ti-blog-submenu-mobile-item {
   box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.2);
 }
 
-/**
- * First visit — the consent banner owns the bottom-left corner.
- * Hide the left floating tools (Nina, Strumenti, Torna su, visualizzazione
- * facilitata) until the visitor makes a choice, so nothing peeks out and
- * no control sits behind the banner (Fase 1 overlap cleanup).
- */
-body:has([data-consent-banner]) #nina-chat-fab,
-body:has([data-consent-banner]) #left-tools-fab,
-body:has([data-consent-banner]) #left-tools-menu > button,
-body:has([data-consent-banner]) #ti-contact-dock {
-  display: none;
-}
-
 .gold-divider {
   height: 1px;
   background: linear-gradient(

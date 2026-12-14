@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowUp } from 'lucide-react';
 import { useLeftToolFabVisible, useLeftToolsMenu } from './LeftToolsMenu';
+import { useConsentBannerOpen } from '../hooks/useConsentBannerOpen';
 
 /**
  * Left tools cluster: cookie → accessibility → Torna su (ENN-213: Nina detached).
@@ -10,8 +11,9 @@ import { useLeftToolFabVisible, useLeftToolsMenu } from './LeftToolsMenu';
 export function BackToTopFab() {
   const visible = useLeftToolFabVisible();
   const { isCompact, setToolsOpen } = useLeftToolsMenu();
+  const consentBannerOpen = useConsentBannerOpen();
 
-  if (!visible) return null;
+  if (!visible || consentBannerOpen) return null;
 
   return (
     <button

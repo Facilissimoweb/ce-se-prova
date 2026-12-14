@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import { Contrast, Pause, Type, X } from 'lucide-react';
 import { useLeftToolFabVisible, useLeftToolsMenu } from './LeftToolsMenu';
+import { useConsentBannerOpen } from '../hooks/useConsentBannerOpen';
 
 export const A11Y_PREFS_STORAGE_KEY = 'tarot_italia_a11y_prefs_v1';
 
@@ -70,6 +71,7 @@ export function AccessibilityFab() {
   const [prefs, setPrefs] = useState<A11yPreferences>(DEFAULT_PREFS);
   const [hydrated, setHydrated] = useState(false);
   const fabVisible = useLeftToolFabVisible();
+  const consentBannerOpen = useConsentBannerOpen();
   const { isCompact, setToolsOpen } = useLeftToolsMenu();
 
   useEffect(() => {
@@ -110,7 +112,7 @@ export function AccessibilityFab() {
 
   return (
     <>
-      {fabVisible && (
+      {fabVisible && !consentBannerOpen && (
         <button
           type="button"
           onClick={() => {
