@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS consultation_bookings (
   stripe_payment_intent_id text,
   google_calendar_event_id text,
   paid_at timestamp,
+  hold_expires_at timestamp,
   created_at timestamp DEFAULT NOW() NOT NULL,
   updated_at timestamp DEFAULT NOW() NOT NULL
 );
@@ -133,6 +134,7 @@ ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS stripe_session_id tex
 ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS stripe_payment_intent_id text;
 ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS google_calendar_event_id text;
 ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS paid_at timestamp;
+ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS hold_expires_at timestamp;
 ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT NOW() NOT NULL;
 
 -- --- Indexes ---

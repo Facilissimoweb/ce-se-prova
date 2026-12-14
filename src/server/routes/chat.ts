@@ -23,6 +23,12 @@ import {
 } from '../../lib/ninaReplyLang.ts';
 import { verifyBearerToken } from '../authToken.ts';
 import { json, type ApiResult } from '../http.ts';
+import { checkRateLimit, rateLimitBody } from '../../lib/rateLimit.ts';
+import {
+  DEMO_RESERVED_UID,
+  isLocalDemoAllowed,
+  isLocalDemoToken,
+} from '../../lib/localDemoAuth.ts';
 
 const MAX_MESSAGE_CHARS = 2000;
 /** Welcome Accoglienza — keep light; last-N (not first-N). */
@@ -32,9 +38,6 @@ const MAX_HISTORY_CHARS_WELCOME = 1200;
 const MAX_HISTORY_TURNS_STUDIO = 6;
 const MAX_HISTORY_CHARS_STUDIO = 900;
 const MAGGIORI_COURSE_SLUG = 'arcani-maggiori';
-/** Mirrors `RESERVED_DEMO_UID` / demo token in reservedDemo (client-only module). */
-const DEMO_RESERVED_UID = 'demo-reserved-enn103';
-const DEMO_RESERVED_TOKEN = 'demo-reserved-token';
 
 export type ChatStatusBody = {
   available: boolean;
@@ -86,17 +89,6 @@ function parseMode(raw: unknown): NinaChatMode {
   return raw === 'studio' ? 'studio' : 'welcome';
 }
 
-/** Local Area Riservata demo token — DEV / ALLOW_DIRECT_UNLOCK only. */
-function isDevDemoStudioAuth(authorization: string | undefined): boolean {
-  if (!authorization || !authorization.startsWith('Bearer ')) return false;
-  const token = authorization.slice('Bearer '.length).trim();
-  if (token !== DEMO_RESERVED_TOKEN) return false;
-  return (
-    process.env.NODE_ENV !== 'production' ||
-    process.env.ALLOW_DIRECT_UNLOCK === 'true'
-  );
-}
-
 /**
  * Server-side Maggiori entitlement for Nina Studio.
  * Same signal as gated blog / overview `isUnlocked` (active course_purchases).
@@ -108,7 +100,7 @@ async function assertNinaStudioAccess(
 ): Promise<ApiResult | null> {
   const gate = ninaStudioGateCopy(lang);
 
-  if (isDevDemoStudioAuth(authorization)) {
+  if (isLocalDemoToken(authorization)) {
     return null;
   }
 
@@ -134,12 +126,9 @@ async function assertNinaStudioAccess(
     });
   }
 
-  // Demo uid should not appear on production Firebase tokens; belt-and-suspenders.
+  // A real production token must never carry the demo uid.
   if (user.uid === DEMO_RESERVED_UID) {
-    if (
-      process.env.NODE_ENV !== 'production' ||
-      process.env.ALLOW_DIRECT_UNLOCK === 'true'
-    ) {
+    if (isLocalDemoAllowed()) {
       return null;
     }
     return json(403, {
@@ -245,8 +234,16 @@ function chatFailureResponse(
 export async function postChatMessage(params: {
   body: Record<string, unknown>;
   authorization?: string;
+  /** Client IP — used for the per-visitor message budget. */
+  ip: string;
 }): Promise<ApiResult> {
-  const { body, authorization } = params;
+  const { body, authorization, ip } = params;
+
+  // Groq costs money per call: cap anonymous flooding per visitor.
+  const limit = checkRateLimit({ scope: 'chat', key: ip });
+  if (!limit.ok) {
+    return json(429, rateLimitBody(limit.retryAfterSec));
+  }
 
   const message =
     typeof body.message === 'string' ? body.message.trim() : '';

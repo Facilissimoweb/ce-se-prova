@@ -24,6 +24,7 @@ import {
   type NodeLikeRes,
 } from '../nodeHttp.ts';
 import { groupSubpath } from '../vercelEntry.ts';
+import { clientIpFromHeaders } from '../../lib/rateLimit.ts';
 
 export const config = { runtime: 'nodejs', maxDuration: 30 };
 
@@ -68,6 +69,7 @@ export default async function handler(req: NodeLikeReq, res: NodeLikeRes) {
         user: null,
         body: readBodyObject(req),
         origin: requestOrigin(req),
+        ip: clientIpFromHeaders(req.headers),
       });
       return sendJson(res, result.status, result.body);
     }

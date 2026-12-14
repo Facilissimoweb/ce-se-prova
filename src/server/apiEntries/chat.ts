@@ -7,6 +7,7 @@
  * Auth is only exercised on studio POSTs — welcome path does not call Firebase.
  */
 import { getChatStatus, postChatMessage } from '../routes/chat.ts';
+import { clientIpFromHeaders } from '../../lib/rateLimit.ts';
 import {
   readBodyObject,
   sendJson,
@@ -39,6 +40,7 @@ export default async function handler(req: NodeLikeReq, res: NodeLikeRes) {
       const result = await postChatMessage({
         body: readBodyObject(req),
         authorization: readAuthorization(req),
+        ip: clientIpFromHeaders(req.headers),
       });
       return sendJson(res, result.status, result.body);
     }

@@ -265,6 +265,86 @@ function buildClearUnlockCookieHeader(secure, hostname) {
   return parts.join("; ");
 }
 
+// src/lib/rateLimit.ts
+var RULES = {
+  /** Nina / FAB chat: every free message costs money on Groq. */
+  chat: { limit: 30, windowMs: 5 * 60 * 1e3 },
+  /** Booking creation: each attempt can occupy a calendar slot. */
+  booking: { limit: 10, windowMs: 60 * 60 * 1e3 },
+  /** Coming Soon password / Google unlock attempts. */
+  comingSoonUnlock: { limit: 10, windowMs: 15 * 60 * 1e3 }
+};
+var MAX_BUCKETS = 5e3;
+var warnedMissingIp = false;
+function buckets() {
+  if (!globalThis._tarotRateLimitBuckets) {
+    globalThis._tarotRateLimitBuckets = /* @__PURE__ */ new Map();
+  }
+  return globalThis._tarotRateLimitBuckets;
+}
+function prune(store, now) {
+  for (const [key, bucket] of store) {
+    if (bucket.resetAt <= now) store.delete(key);
+  }
+  let excess = store.size - MAX_BUCKETS;
+  for (const key of store.keys()) {
+    if (excess <= 0) break;
+    store.delete(key);
+    excess -= 1;
+  }
+}
+function clientIpFromHeaders(headers) {
+  if (!headers) return "";
+  const read = (name) => {
+    for (const [key, value] of Object.entries(headers)) {
+      if (key.toLowerCase() !== name) continue;
+      const raw = Array.isArray(value) ? value[0] : value;
+      return (raw || "").trim();
+    }
+    return "";
+  };
+  const first = read("x-forwarded-for").split(",")[0]?.trim() || "";
+  if (first) return first;
+  return read("x-real-ip") || read("cf-connecting-ip") || "";
+}
+function checkRateLimit(params) {
+  const key = (params.key || "").trim();
+  if (!key) {
+    if (!warnedMissingIp) {
+      warnedMissingIp = true;
+      console.warn(
+        "[rate-limit] client IP missing; rate limit skipped for this request"
+      );
+    }
+    return { ok: true };
+  }
+  const rule = RULES[params.scope];
+  const store = buckets();
+  const now = Date.now();
+  const bucketKey = `${params.scope}:${key}`;
+  const existing = store.get(bucketKey);
+  if (!existing || existing.resetAt <= now) {
+    if (store.size >= MAX_BUCKETS) prune(store, now);
+    store.set(bucketKey, { count: 1, resetAt: now + rule.windowMs });
+    return { ok: true };
+  }
+  if (existing.count >= rule.limit) {
+    return {
+      ok: false,
+      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1e3))
+    };
+  }
+  existing.count += 1;
+  return { ok: true };
+}
+function rateLimitBody(retryAfterSec) {
+  return {
+    error: "Troppe richieste in poco tempo. Attendi qualche minuto e riprova.",
+    code: "RATE_LIMITED",
+    retryAfterSec
+  };
+}
+
 // src/server/routes/comingSoon.ts
 function secureCookie(origin) {
   return origin.startsWith("https://") || process.env.VERCEL === "1";
@@ -294,6 +374,10 @@ async function postComingSoonUnlock(input) {
       status: 400,
       body: { error: "Coming Soon non \xE8 attivo su questo ambiente." }
     };
+  }
+  const limit = checkRateLimit({ scope: "comingSoonUnlock", key: input.ip });
+  if (!limit.ok) {
+    return { status: 429, body: rateLimitBody(limit.retryAfterSec) };
   }
   if (!env.password && !env.passwordHash) {
     return {
@@ -339,6 +423,10 @@ async function postComingSoonUnlockWithGoogle(input) {
       status: 400,
       body: { error: "Coming Soon non \xE8 attivo su questo ambiente." }
     };
+  }
+  const limit = checkRateLimit({ scope: "comingSoonUnlock", key: input.ip });
+  if (!limit.ok) {
+    return { status: 429, body: rateLimitBody(limit.retryAfterSec) };
   }
   const idToken = input.idToken.trim();
   if (!idToken) {
@@ -495,7 +583,15 @@ async function handler(req, res) {
       const body = readBodyObject(req);
       const idToken = typeof body.idToken === "string" ? body.idToken : typeof body.id_token === "string" ? body.id_token : "";
       const password = typeof body.password === "string" ? body.password : "";
-      const result = idToken ? await postComingSoonUnlockWithGoogle({ idToken, origin }) : await postComingSoonUnlock({ password, origin });
+      const result = idToken ? await postComingSoonUnlockWithGoogle({
+        idToken,
+        origin,
+        ip: clientIpFromHeaders(req.headers)
+      }) : await postComingSoonUnlock({
+        password,
+        origin,
+        ip: clientIpFromHeaders(req.headers)
+      });
       if (result.setCookie) {
         res.setHeader("Set-Cookie", result.setCookie);
       }

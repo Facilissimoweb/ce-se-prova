@@ -103,6 +103,7 @@ export const SCHEMA_BOOTSTRAP_STATEMENTS: string[] = [
     stripe_payment_intent_id text,
     google_calendar_event_id text,
     paid_at timestamp,
+    hold_expires_at timestamp,
     created_at timestamp DEFAULT NOW() NOT NULL,
     updated_at timestamp DEFAULT NOW() NOT NULL
   )`,
@@ -148,6 +149,7 @@ export const SCHEMA_BOOTSTRAP_STATEMENTS: string[] = [
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS stripe_payment_intent_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS google_calendar_event_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS paid_at timestamp`,
+  `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS hold_expires_at timestamp`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT NOW() NOT NULL`,
 
   // --- Indexes (idempotent) ---
@@ -180,8 +182,11 @@ export async function ensureBookingSchema(): Promise<void> {
   // ENN-186 — Production already has tables. Skip the full DDL list on every
   // cold isolate so checkout (/api/bookings, dialogue, reserved) is not blocked
   // by dozens of sequential CREATE/ALTER round-trips.
+  // Probe the newest column too: a table that predates it needs the ALTERs.
   try {
-    await pool.query('SELECT 1 FROM consultation_bookings LIMIT 1');
+    await pool.query(
+      'SELECT hold_expires_at FROM consultation_bookings LIMIT 1'
+    );
     return;
   } catch (error) {
     if (isDbConnectionFailure(error)) {

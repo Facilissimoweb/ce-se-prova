@@ -27,7 +27,6 @@ import {
   getDispensaPdf,
   getReservedOverview,
   getUserNotes,
-  isDevDemoReservedAuth,
   postReservedConfirmStripe,
   postReservedEnroll,
   postUserNote,
@@ -47,6 +46,8 @@ import {
   postDialogueUnlock,
 } from './src/server/routes/dialogue.ts';
 import { postStripeWebhook } from './src/server/routes/stripeWebhook.ts';
+import { clientIpFromHeaders } from './src/lib/rateLimit.ts';
+import { isLocalDemoToken } from './src/lib/localDemoAuth.ts';
 import {
   bodyRecord,
   expressOrigin,
@@ -114,8 +115,16 @@ async function startServer() {
     const password =
       typeof req.body?.password === 'string' ? req.body.password : '';
     const result = idToken
-      ? await postComingSoonUnlockWithGoogle({ idToken, origin })
-      : await postComingSoonUnlock({ password, origin });
+      ? await postComingSoonUnlockWithGoogle({
+          idToken,
+          origin,
+          ip: clientIpFromHeaders(req.headers),
+        })
+      : await postComingSoonUnlock({
+          password,
+          origin,
+          ip: clientIpFromHeaders(req.headers),
+        });
     if (result.setCookie) {
       res.setHeader('Set-Cookie', result.setCookie);
     }
@@ -133,8 +142,16 @@ async function startServer() {
     const password =
       typeof req.body?.password === 'string' ? req.body.password : '';
     const result = idToken
-      ? await postComingSoonUnlockWithGoogle({ idToken, origin })
-      : await postComingSoonUnlock({ password, origin });
+      ? await postComingSoonUnlockWithGoogle({
+          idToken,
+          origin,
+          ip: clientIpFromHeaders(req.headers),
+        })
+      : await postComingSoonUnlock({
+          password,
+          origin,
+          ip: clientIpFromHeaders(req.headers),
+        });
     if (result.setCookie) {
       res.setHeader('Set-Cookie', result.setCookie);
     }
@@ -172,6 +189,7 @@ async function startServer() {
       res,
       await postChatMessage({
         body: bodyRecord(req),
+        ip: clientIpFromHeaders(req.headers),
         authorization:
           typeof req.headers.authorization === 'string'
             ? req.headers.authorization
@@ -228,7 +246,7 @@ async function startServer() {
         typeof req.headers.authorization === 'string'
           ? req.headers.authorization
           : undefined;
-      if (isDevDemoReservedAuth(authHeader)) {
+      if (isLocalDemoToken(authHeader)) {
         res.setHeader('Cache-Control', 'private, no-store');
         return sendResult(
           res,
@@ -358,6 +376,7 @@ async function startServer() {
         user: toApiUserFromAuth(req),
         body: bodyRecord(req),
         origin: expressOrigin(req, PORT),
+        ip: clientIpFromHeaders(req.headers),
       })
     );
   });

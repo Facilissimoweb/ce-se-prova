@@ -11,6 +11,7 @@ import {
   verifyComingSoonPassword,
   type ComingSoonEnv,
 } from '../../lib/comingSoon.ts';
+import { checkRateLimit, rateLimitBody } from '../../lib/rateLimit.ts';
 
 export type ComingSoonRouteResult = {
   status: number;
@@ -49,6 +50,8 @@ export async function postComingSoonUnlock(input: {
   password: string;
   origin: string;
   env?: ComingSoonEnv;
+  /** Client IP — stops password guessing. */
+  ip: string;
 }): Promise<ComingSoonRouteResult> {
   const env = input.env ?? readComingSoonEnv();
 
@@ -57,6 +60,12 @@ export async function postComingSoonUnlock(input: {
       status: 400,
       body: { error: 'Coming Soon non è attivo su questo ambiente.' },
     };
+  }
+
+  // Few attempts per visitor: the password is a short, guessable secret.
+  const limit = checkRateLimit({ scope: 'comingSoonUnlock', key: input.ip });
+  if (!limit.ok) {
+    return { status: 429, body: rateLimitBody(limit.retryAfterSec) };
   }
 
   if (!env.password && !env.passwordHash) {
@@ -110,6 +119,8 @@ export async function postComingSoonUnlockWithGoogle(input: {
   idToken: string;
   origin: string;
   env?: ComingSoonEnv;
+  /** Client IP — stops repeated token verification attempts. */
+  ip: string;
 }): Promise<ComingSoonRouteResult> {
   const env = input.env ?? readComingSoonEnv();
 
@@ -118,6 +129,11 @@ export async function postComingSoonUnlockWithGoogle(input: {
       status: 400,
       body: { error: 'Coming Soon non è attivo su questo ambiente.' },
     };
+  }
+
+  const limit = checkRateLimit({ scope: 'comingSoonUnlock', key: input.ip });
+  if (!limit.ok) {
+    return { status: 429, body: rateLimitBody(limit.retryAfterSec) };
   }
 
   const idToken = input.idToken.trim();

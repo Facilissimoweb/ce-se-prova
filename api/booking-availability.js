@@ -7253,13 +7253,18 @@ var consultationBookings = pgTable(
     stripePaymentIntentId: text("stripe_payment_intent_id"),
     googleCalendarEventId: text("google_calendar_event_id"),
     paidAt: timestamp("paid_at"),
+    /** `pending_payment` keeps the slot only until this instant (null = legacy row). */
+    holdExpiresAt: timestamp("hold_expires_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull()
   },
   (table) => [
     uniqueIndex("consultation_bookings_stripe_session_idx").on(
       table.stripeSessionId
-    )
+    ),
+    // Two active bookings cannot share a slot. Keep in sync with
+    // src/db/ensureBookingSchema.ts and sql/bootstrap-schema.sql.
+    uniqueIndex("consultation_bookings_active_slot_idx").on(table.scheduledDate, table.scheduledTime).where(sql`status IN ('pending_payment', 'confirmed')`)
   ]
 );
 var dialogueSessions = pgTable("dialogue_sessions", {
@@ -7579,6 +7584,7 @@ var SCHEMA_BOOTSTRAP_STATEMENTS = [
     stripe_payment_intent_id text,
     google_calendar_event_id text,
     paid_at timestamp,
+    hold_expires_at timestamp,
     created_at timestamp DEFAULT NOW() NOT NULL,
     updated_at timestamp DEFAULT NOW() NOT NULL
   )`,
@@ -7623,6 +7629,7 @@ var SCHEMA_BOOTSTRAP_STATEMENTS = [
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS stripe_payment_intent_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS google_calendar_event_id text`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS paid_at timestamp`,
+  `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS hold_expires_at timestamp`,
   `ALTER TABLE consultation_bookings ADD COLUMN IF NOT EXISTS updated_at timestamp DEFAULT NOW() NOT NULL`,
   // --- Indexes (idempotent) ---
   `CREATE UNIQUE INDEX IF NOT EXISTS dispense_course_module_idx
@@ -7649,7 +7656,9 @@ async function ensureBookingSchema() {
   }
   const pool = createPool();
   try {
-    await pool.query("SELECT 1 FROM consultation_bookings LIMIT 1");
+    await pool.query(
+      "SELECT hold_expires_at FROM consultation_bookings LIMIT 1"
+    );
     return;
   } catch (error) {
     if (isDbConnectionFailure(error)) {
@@ -8480,8 +8489,43 @@ function localIsoFromDateInRome(date2) {
 import nodemailer from "nodemailer";
 
 // src/db/repository.ts
+function occupiedSlotCondition() {
+  return and(
+    inArray(consultationBookings.status, ["pending_payment", "confirmed"]),
+    or(
+      eq(consultationBookings.status, "confirmed"),
+      isNull(consultationBookings.holdExpiresAt),
+      gt(consultationBookings.holdExpiresAt, /* @__PURE__ */ new Date())
+    )
+  );
+}
+var lastHoldReleaseAt = 0;
+var HOLD_RELEASE_MIN_MS = 6e4;
+async function releaseExpiredBookingHolds(options = {}) {
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  const throttled = now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS;
+  if (throttled && !options.force) return 0;
+  lastHoldReleaseAt = now.getTime();
+  try {
+    const released = await db.update(consultationBookings).set({ status: "cancelled", updatedAt: now }).where(
+      and(
+        eq(consultationBookings.status, "pending_payment"),
+        isNotNull(consultationBookings.holdExpiresAt),
+        lte(consultationBookings.holdExpiresAt, now)
+      )
+    ).returning({ id: consultationBookings.id });
+    if (released.length > 0) {
+      console.info(`Released ${released.length} expired booking hold(s).`);
+    }
+    return released.length;
+  } catch (error) {
+    console.error("Failed to release expired booking holds:", error);
+    return 0;
+  }
+}
 async function listOccupiedSlots(fromIso, toIso) {
   try {
+    await releaseExpiredBookingHolds();
     const rows = await db.select({
       scheduledDate: consultationBookings.scheduledDate,
       scheduledTime: consultationBookings.scheduledTime
@@ -8489,10 +8533,7 @@ async function listOccupiedSlots(fromIso, toIso) {
       and(
         gte(consultationBookings.scheduledDate, fromIso),
         lte(consultationBookings.scheduledDate, toIso),
-        inArray(consultationBookings.status, [
-          "pending_payment",
-          "confirmed"
-        ])
+        occupiedSlotCondition()
       )
     );
     const fromDb = rows.map((row) => ({
@@ -8582,6 +8623,16 @@ function mapSafeError(error, fallback, statusHints) {
   console.error(fallback, error);
   return json2(500, { error: fallback });
 }
+
+// src/lib/rateLimit.ts
+var RULES = {
+  /** Nina / FAB chat: every free message costs money on Groq. */
+  chat: { limit: 30, windowMs: 5 * 60 * 1e3 },
+  /** Booking creation: each attempt can occupy a calendar slot. */
+  booking: { limit: 10, windowMs: 60 * 60 * 1e3 },
+  /** Coming Soon password / Google unlock attempts. */
+  comingSoonUnlock: { limit: 10, windowMs: 15 * 60 * 1e3 }
+};
 
 // src/server/routes/bookings.ts
 var AVAILABILITY_DEGRADED_NOTICE = "Non riusciamo a verificare gli orari gi\xE0 prenotati in questo momento. Puoi comunque selezionare uno slot; la conferma avverr\xE0 via WhatsApp.";

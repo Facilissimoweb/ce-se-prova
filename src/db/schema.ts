@@ -1,4 +1,4 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
   index,
@@ -130,6 +130,8 @@ export const consultationBookings = pgTable(
     stripePaymentIntentId: text('stripe_payment_intent_id'),
     googleCalendarEventId: text('google_calendar_event_id'),
     paidAt: timestamp('paid_at'),
+    /** `pending_payment` keeps the slot only until this instant (null = legacy row). */
+    holdExpiresAt: timestamp('hold_expires_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -137,6 +139,11 @@ export const consultationBookings = pgTable(
     uniqueIndex('consultation_bookings_stripe_session_idx').on(
       table.stripeSessionId
     ),
+    // Two active bookings cannot share a slot. Keep in sync with
+    // src/db/ensureBookingSchema.ts and sql/bootstrap-schema.sql.
+    uniqueIndex('consultation_bookings_active_slot_idx')
+      .on(table.scheduledDate, table.scheduledTime)
+      .where(sql`status IN ('pending_payment', 'confirmed')`),
   ]
 );
 

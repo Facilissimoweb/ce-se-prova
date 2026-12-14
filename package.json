@@ -15,7 +15,6 @@
     "test:nina-studio": "npx tsx scripts/assert-nina-studio-split.ts && npx tsx scripts/assert-nina-maggiori-source.ts && npx tsx scripts/assert-nina-minori-source.ts && npx tsx scripts/assert-nina-blog-source.ts && npx tsx scripts/assert-nina-studio-payload.ts",
     "test:nina-chat-gt": "npx tsx scripts/assert-nina-chat-gt.ts",
     "test:nina-it-bullets": "npx tsx scripts/assert-nina-it-bullets.ts && npx tsx scripts/assert-nina-gt-lang.ts",
-
     "test:gt-codes-ui": "npx tsx scripts/assert-gt-codes-ui.ts",
     "test:gt-freeze": "npx tsx scripts/assert-gt-freeze.ts",
     "test:booking-lang-notice": "npx tsx scripts/assert-booking-lang-notice.ts",
@@ -32,6 +31,8 @@
     "test:maggiori-purchase-hold": "npx tsx scripts/assert-maggiori-purchase-hold.ts",
     "test:signup-notify": "npx tsx scripts/assert-signup-notify.ts",
     "test:handoff-purged": "npx tsx scripts/assert-handoff-purged-from-prod.ts",
+    "test:demo-token": "npx tsx scripts/assert-demo-token-prod-closed.ts",
+    "test:bookings-hold": "npx tsx scripts/assert-booking-hold.ts",
     "deploy:auth-hosting": "npx --yes firebase-tools@13 deploy --only hosting --project gen-lang-client-0853491667"
   },
   "dependencies": {
@@ -59,6 +60,8 @@
     "jwks-rsa": "3.2.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.4",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/nodemailer": "^8.0.2",

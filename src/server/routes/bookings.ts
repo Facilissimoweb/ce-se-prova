@@ -6,6 +6,7 @@ import {
   listOccupiedSlots,
 } from '../../db/repository.ts';
 import {
+  bookingHoldExpiresAt,
   isSlotAllowedForMode,
   resolveBookingMode,
   sessionModeLabel,
@@ -36,6 +37,7 @@ import {
   type ApiResult,
   type ApiUser,
 } from '../http.ts';
+import { checkRateLimit, rateLimitBody } from '../../lib/rateLimit.ts';
 
 const AVAILABILITY_DEGRADED_NOTICE =
   'Non riusciamo a verificare gli orari già prenotati in questo momento. Puoi comunque selezionare uno slot; la conferma avverrà via WhatsApp.';
@@ -84,9 +86,17 @@ export async function postBooking(params: {
   user: ApiUser | null;
   body: Record<string, unknown>;
   origin: string;
+  /** Client IP — one pending booking can block a calendar slot. */
+  ip: string;
 }): Promise<ApiResult> {
   try {
-    const { user, body, origin } = params;
+    const { user, body, origin, ip } = params;
+
+    // Cap repeated booking attempts per visitor before touching the calendar.
+    const limit = checkRateLimit({ scope: 'booking', key: ip });
+    if (!limit.ok) {
+      return json(429, rateLimitBody(limit.retryAfterSec));
+    }
     const tariffId = String(body.tariffId || '').trim();
     const tariff = resolveBookingTariff(tariffId);
     const scheduledDate = String(body.scheduledDate || '').trim();
@@ -194,6 +204,8 @@ export async function postBooking(params: {
     }
 
     if (isStripeConfigured()) {
+      // The slot is held until this instant; Checkout closes at the same time.
+      const holdExpiresAt = bookingHoldExpiresAt();
       const booking = await createConsultationBooking({
         uid: user?.uid ?? null,
         authEmail: user?.email ?? null,
@@ -207,11 +219,13 @@ export async function postBooking(params: {
         deontologyAccepted,
         mode,
         status: 'pending_payment',
+        holdExpiresAt,
       });
 
       try {
         const checkout = await createCheckoutSession({
           customerEmail: email,
+          expiresAtUnix: Math.floor(holdExpiresAt.getTime() / 1000),
           successUrl: `${origin}/prenota?booking_stripe_session_id={CHECKOUT_SESSION_ID}`,
           cancelUrl: `${origin}/prenota?checkout=cancel&item=consultation&booking=${booking.id}`,
           lineItem: checkoutLineItemFromCatalog({

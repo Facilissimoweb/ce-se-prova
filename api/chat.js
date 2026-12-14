@@ -129,6 +129,23 @@ var init_consultationTariffs = __esm({
   }
 });
 
+// src/lib/localDemoAuth.ts
+function isLocalDemoAllowed() {
+  return process.env.NODE_ENV !== "production";
+}
+function isLocalDemoToken(authorization) {
+  if (!isLocalDemoAllowed()) return false;
+  if (!authorization || !authorization.startsWith("Bearer ")) return false;
+  return authorization.slice("Bearer ".length).trim() === DEMO_RESERVED_TOKEN;
+}
+var DEMO_RESERVED_UID, DEMO_RESERVED_TOKEN;
+var init_localDemoAuth = __esm({
+  "src/lib/localDemoAuth.ts"() {
+    DEMO_RESERVED_UID = "demo-reserved-enn103";
+    DEMO_RESERVED_TOKEN = "demo-reserved-token";
+  }
+});
+
 // node_modules/drizzle-orm/entity.js
 function is(value, type) {
   if (!value || typeof value !== "object") {
@@ -8712,13 +8729,18 @@ var init_schema2 = __esm({
         stripePaymentIntentId: text("stripe_payment_intent_id"),
         googleCalendarEventId: text("google_calendar_event_id"),
         paidAt: timestamp("paid_at"),
+        /** `pending_payment` keeps the slot only until this instant (null = legacy row). */
+        holdExpiresAt: timestamp("hold_expires_at"),
         createdAt: timestamp("created_at").defaultNow().notNull(),
         updatedAt: timestamp("updated_at").defaultNow().notNull()
       },
       (table) => [
         uniqueIndex("consultation_bookings_stripe_session_idx").on(
           table.stripeSessionId
-        )
+        ),
+        // Two active bookings cannot share a slot. Keep in sync with
+        // src/db/ensureBookingSchema.ts and sql/bootstrap-schema.sql.
+        uniqueIndex("consultation_bookings_active_slot_idx").on(table.scheduledDate, table.scheduledTime).where(sql`status IN ('pending_payment', 'confirmed')`)
       ]
     );
     dialogueSessions = pgTable("dialogue_sessions", {
@@ -9649,6 +9671,9 @@ var init_paymentCatalog = __esm({
 });
 
 // src/lib/bookingRules.ts
+function bookingHoldExpiresAt(from = /* @__PURE__ */ new Date()) {
+  return new Date(from.getTime() + BOOKING_HOLD_MINUTES * 6e4);
+}
 function isEveningSlot(slot) {
   const hour = Number(String(slot).slice(0, 2));
   return Number.isFinite(hour) && hour >= EVENING_SLOT_HOUR;
@@ -9665,10 +9690,11 @@ function sessionModeLabel(mode, slot) {
   }
   return base;
 }
-var EVENING_SLOT_HOUR;
+var EVENING_SLOT_HOUR, BOOKING_HOLD_MINUTES;
 var init_bookingRules = __esm({
   "src/lib/bookingRules.ts"() {
     EVENING_SLOT_HOUR = 19;
+    BOOKING_HOLD_MINUTES = 35;
   }
 });
 
@@ -10336,12 +10362,12 @@ async function notifyAdminOfNewSignup(user, env = process.env) {
     return "failed";
   }
 }
-var DEMO_RESERVED_UID, DEFAULT_ADMIN_NOTIFY_EMAIL;
+var DEFAULT_ADMIN_NOTIFY_EMAIL;
 var init_signupNotify = __esm({
   "src/lib/signupNotify.ts"() {
     init_bookingConfirmTemplates();
     init_zohoMail();
-    DEMO_RESERVED_UID = "demo-reserved-enn103";
+    init_localDemoAuth();
     DEFAULT_ADMIN_NOTIFY_EMAIL = "mariateresarogani@gmail.com";
   }
 });
@@ -10371,6 +10397,7 @@ __export(repository_exports, {
   listOccupiedSlots: () => listOccupiedSlots,
   listUserNotes: () => listUserNotes,
   recordDialogueInteraction: () => recordDialogueInteraction,
+  releaseExpiredBookingHolds: () => releaseExpiredBookingHolds,
   unlockDialogueTimePack: () => unlockDialogueTimePack,
   updateDispensaProgress: () => updateDispensaProgress,
   updateUserNote: () => updateUserNote,
@@ -10780,8 +10807,54 @@ async function updateDispensaProgress(params) {
     });
   }
 }
+function occupiedSlotCondition() {
+  return and(
+    inArray(consultationBookings.status, ["pending_payment", "confirmed"]),
+    or(
+      eq(consultationBookings.status, "confirmed"),
+      isNull(consultationBookings.holdExpiresAt),
+      gt(consultationBookings.holdExpiresAt, /* @__PURE__ */ new Date())
+    )
+  );
+}
+function pgErrorCode(error) {
+  let current = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (typeof current === "object") {
+      const code = current.code;
+      if (typeof code === "string" && code) return code;
+      current = current.cause;
+    } else {
+      break;
+    }
+  }
+  return "";
+}
+async function releaseExpiredBookingHolds(options = {}) {
+  const now = options.now ?? /* @__PURE__ */ new Date();
+  const throttled = now.getTime() - lastHoldReleaseAt < HOLD_RELEASE_MIN_MS;
+  if (throttled && !options.force) return 0;
+  lastHoldReleaseAt = now.getTime();
+  try {
+    const released = await db.update(consultationBookings).set({ status: "cancelled", updatedAt: now }).where(
+      and(
+        eq(consultationBookings.status, "pending_payment"),
+        isNotNull(consultationBookings.holdExpiresAt),
+        lte(consultationBookings.holdExpiresAt, now)
+      )
+    ).returning({ id: consultationBookings.id });
+    if (released.length > 0) {
+      console.info(`Released ${released.length} expired booking hold(s).`);
+    }
+    return released.length;
+  } catch (error) {
+    console.error("Failed to release expired booking holds:", error);
+    return 0;
+  }
+}
 async function listOccupiedSlots(fromIso, toIso) {
   try {
+    await releaseExpiredBookingHolds();
     const rows = await db.select({
       scheduledDate: consultationBookings.scheduledDate,
       scheduledTime: consultationBookings.scheduledTime
@@ -10789,10 +10862,7 @@ async function listOccupiedSlots(fromIso, toIso) {
       and(
         gte(consultationBookings.scheduledDate, fromIso),
         lte(consultationBookings.scheduledDate, toIso),
-        inArray(consultationBookings.status, [
-          "pending_payment",
-          "confirmed"
-        ])
+        occupiedSlotCondition()
       )
     );
     const fromDb = rows.map((row) => ({
@@ -10824,15 +10894,14 @@ async function listOccupiedSlots(fromIso, toIso) {
   }
 }
 async function isSlotTaken(scheduledDate, scheduledTime, excludeBookingId) {
-  const conditions = [
-    eq(consultationBookings.scheduledDate, scheduledDate),
-    eq(consultationBookings.scheduledTime, scheduledTime),
-    inArray(consultationBookings.status, ["pending_payment", "confirmed"])
-  ];
-  if (excludeBookingId != null) {
-    conditions.push(ne(consultationBookings.id, excludeBookingId));
-  }
-  const rows = await db.select({ id: consultationBookings.id }).from(consultationBookings).where(and(...conditions)).limit(1);
+  const rows = await db.select({ id: consultationBookings.id }).from(consultationBookings).where(
+    and(
+      occupiedSlotCondition(),
+      eq(consultationBookings.scheduledDate, scheduledDate),
+      eq(consultationBookings.scheduledTime, scheduledTime),
+      excludeBookingId != null ? ne(consultationBookings.id, excludeBookingId) : void 0
+    )
+  ).limit(1);
   return rows.length > 0;
 }
 async function createConsultationBooking(params) {
@@ -10841,6 +10910,7 @@ async function createConsultationBooking(params) {
     if (!tariff) {
       throw new Error("Tariffa consulto non valida.");
     }
+    await releaseExpiredBookingHolds();
     if (await isSlotTaken(params.scheduledDate, params.scheduledTime)) {
       throw new Error("SLOT_TAKEN");
     }
@@ -10858,7 +10928,7 @@ async function createConsultationBooking(params) {
       params.scheduledTime
     );
     const status = params.status || "pending_payment";
-    const result = await db.insert(consultationBookings).values({
+    const values = {
       userId: dbUserId,
       tariffId: tariff.id,
       durationMinutes: tariff.durationMinutes,
@@ -10873,16 +10943,26 @@ async function createConsultationBooking(params) {
       mode,
       status,
       stripeSessionId: params.stripeSessionId ?? null,
-      paidAt: status === "confirmed" ? /* @__PURE__ */ new Date() : null
-    }).returning();
+      paidAt: status === "confirmed" ? /* @__PURE__ */ new Date() : null,
+      holdExpiresAt: status === "pending_payment" ? params.holdExpiresAt ?? bookingHoldExpiresAt() : null
+    };
+    const insertBooking = () => db.insert(consultationBookings).values(values).returning();
+    let result;
+    try {
+      result = await insertBooking();
+    } catch (error) {
+      if (pgErrorCode(error) !== "23505") throw error;
+      const released = await releaseExpiredBookingHolds({ force: true });
+      if (released === 0) throw error;
+      result = await insertBooking();
+    }
     return result[0];
   } catch (error) {
     console.error("Failed to create booking:", error);
     if (error instanceof Error && (error.message === "Tariffa consulto non valida." || error.message === "SLOT_TAKEN")) {
       throw error;
     }
-    const pgCode = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-    if (pgCode === "23505") {
+    if (pgErrorCode(error) === "23505") {
       throw new Error("SLOT_TAKEN");
     }
     throw new Error("Impossibile registrare la prenotazione.", { cause: error });
@@ -11124,7 +11204,7 @@ async function unlockDialogueTimePack(params) {
     purchase: purchaseRows[0]
   };
 }
-var FREE_TRIAL_SECONDS, DIALOGUE_PACK_CATALOG;
+var lastHoldReleaseAt, HOLD_RELEASE_MIN_MS, FREE_TRIAL_SECONDS, DIALOGUE_PACK_CATALOG;
 var init_repository = __esm({
   "src/db/repository.ts"() {
     init_drizzle_orm();
@@ -11141,6 +11221,8 @@ var init_repository = __esm({
     init_maggioriPurchaseMode();
     init_courseCatalog();
     init_signupNotify();
+    lastHoldReleaseAt = 0;
+    HOLD_RELEASE_MIN_MS = 6e4;
     FREE_TRIAL_SECONDS = 300;
     DIALOGUE_PACK_CATALOG = {
       "5m": {
@@ -11180,7 +11262,7 @@ var NINA_BLOG_CATALOG = [
     "title": "La Giustizia: l'equilibrio, la responsabilit\xE0 e il mistero della numerazione",
     "category": "A. Maggiori",
     "gated": false,
-    "cite": "/news/Giustizia Articolo",
+    "cite": "/news/la-giustizia-equilibrio-e-numerazione",
     "summary": "Un'analisi approfondita della carta della Giustizia tra equilibrio interiore, conseguenza delle azioni e il passaggio numerico tra VIII e XI nelle diverse tradizioni tarologiche."
   },
   {
@@ -11214,8 +11296,8 @@ var NINA_BLOG_CATALOG = [
 ];
 var NINA_BLOG_POSTS_GENERATED = [
   {
-    "id": "Giustizia Articolo",
-    "slug": "Giustizia Articolo",
+    "id": "la-giustizia-equilibrio-e-numerazione",
+    "slug": "la-giustizia-equilibrio-e-numerazione",
     "title": "La Giustizia: l'equilibrio, la responsabilit\xE0 e il mistero della numerazione",
     "category": "A. Maggiori",
     "tags": [
@@ -11228,8 +11310,8 @@ var NINA_BLOG_POSTS_GENERATED = [
     ],
     "gated": false,
     "aliases": [
-      "giustizia articolo",
-      "giustizia-articolo",
+      "la giustizia equilibrio e numerazione",
+      "la-giustizia-equilibrio-e-numerazione",
       "giustizia",
       "arcani maggiori",
       "numerazione",
@@ -11248,7 +11330,7 @@ var NINA_BLOG_POSTS_GENERATED = [
     ],
     "summary": "Un'analisi approfondita della carta della Giustizia tra equilibrio interiore, conseguenza delle azioni e il passaggio numerico tra VIII e XI nelle diverse tradizioni tarologiche.",
     "body": "Un'analisi approfondita della carta della Giustizia tra equilibrio interiore, conseguenza delle azioni e il passaggio numerico tra VIII e XI nelle diverse tradizioni tarologiche. **C'\xE8 un momento, in ogni percorso autentico, in cui la spinta vitale del movimento e il fascino delle promesse devono fare i conti con la realt\xE0 delle conseguenze. La carta della **Giustizia** non arriva come una condanna teatrale n\xE9 come una formula rassicurante da manuale: arriva come uno specchio nitido, a volte severo, spesso liberatorio. Davanti a questo archetipo non conta ci\xF2 che abbiamo sperato a parole o immaginato in astratto, ma ci\xF2 che si \xE8 effettivamente consolidato attraverso le nostre scelte, i nostri silenzi e il modo in cui abbiamo abitato il tempo.**: Nel lavoro di ricerca e di lettura, la Giustizia chiede sempre una sosta lucida. Non serve affrettarsi a difendere la propria versione dei fatti: serve osservare dove pende il piatto della bilancia e quali azioni hanno prodotto quel peso. **Il\u2026",
-    "cite": "/news/Giustizia Articolo"
+    "cite": "/news/la-giustizia-equilibrio-e-numerazione"
   },
   {
     "id": "pamela-colman-smith-artista",
@@ -15255,15 +15337,94 @@ function json(status, body) {
   return { status, body };
 }
 
+// src/lib/rateLimit.ts
+var RULES = {
+  /** Nina / FAB chat: every free message costs money on Groq. */
+  chat: { limit: 30, windowMs: 5 * 60 * 1e3 },
+  /** Booking creation: each attempt can occupy a calendar slot. */
+  booking: { limit: 10, windowMs: 60 * 60 * 1e3 },
+  /** Coming Soon password / Google unlock attempts. */
+  comingSoonUnlock: { limit: 10, windowMs: 15 * 60 * 1e3 }
+};
+var MAX_BUCKETS = 5e3;
+var warnedMissingIp = false;
+function buckets() {
+  if (!globalThis._tarotRateLimitBuckets) {
+    globalThis._tarotRateLimitBuckets = /* @__PURE__ */ new Map();
+  }
+  return globalThis._tarotRateLimitBuckets;
+}
+function prune(store, now) {
+  for (const [key, bucket] of store) {
+    if (bucket.resetAt <= now) store.delete(key);
+  }
+  let excess = store.size - MAX_BUCKETS;
+  for (const key of store.keys()) {
+    if (excess <= 0) break;
+    store.delete(key);
+    excess -= 1;
+  }
+}
+function clientIpFromHeaders(headers) {
+  if (!headers) return "";
+  const read = (name) => {
+    for (const [key, value] of Object.entries(headers)) {
+      if (key.toLowerCase() !== name) continue;
+      const raw = Array.isArray(value) ? value[0] : value;
+      return (raw || "").trim();
+    }
+    return "";
+  };
+  const first = read("x-forwarded-for").split(",")[0]?.trim() || "";
+  if (first) return first;
+  return read("x-real-ip") || read("cf-connecting-ip") || "";
+}
+function checkRateLimit(params) {
+  const key = (params.key || "").trim();
+  if (!key) {
+    if (!warnedMissingIp) {
+      warnedMissingIp = true;
+      console.warn(
+        "[rate-limit] client IP missing; rate limit skipped for this request"
+      );
+    }
+    return { ok: true };
+  }
+  const rule = RULES[params.scope];
+  const store = buckets();
+  const now = Date.now();
+  const bucketKey = `${params.scope}:${key}`;
+  const existing = store.get(bucketKey);
+  if (!existing || existing.resetAt <= now) {
+    if (store.size >= MAX_BUCKETS) prune(store, now);
+    store.set(bucketKey, { count: 1, resetAt: now + rule.windowMs });
+    return { ok: true };
+  }
+  if (existing.count >= rule.limit) {
+    return {
+      ok: false,
+      retryAfterSec: Math.max(1, Math.ceil((existing.resetAt - now) / 1e3))
+    };
+  }
+  existing.count += 1;
+  return { ok: true };
+}
+function rateLimitBody(retryAfterSec) {
+  return {
+    error: "Troppe richieste in poco tempo. Attendi qualche minuto e riprova.",
+    code: "RATE_LIMITED",
+    retryAfterSec
+  };
+}
+
 // src/server/routes/chat.ts
+init_localDemoAuth();
 var MAX_MESSAGE_CHARS = 2e3;
 var MAX_HISTORY_TURNS_WELCOME = 8;
 var MAX_HISTORY_CHARS_WELCOME = 1200;
 var MAX_HISTORY_TURNS_STUDIO = 6;
 var MAX_HISTORY_CHARS_STUDIO = 900;
 var MAGGIORI_COURSE_SLUG = "arcani-maggiori";
-var DEMO_RESERVED_UID2 = "demo-reserved-enn103";
-var DEMO_RESERVED_TOKEN = "demo-reserved-token";
 function getChatStatus() {
   const available = isGroqChatConfigured();
   if (!available) {
@@ -15296,15 +15457,9 @@ function asHistory(raw, opts) {
 function parseMode(raw) {
   return raw === "studio" ? "studio" : "welcome";
 }
-function isDevDemoStudioAuth(authorization) {
-  if (!authorization || !authorization.startsWith("Bearer ")) return false;
-  const token = authorization.slice("Bearer ".length).trim();
-  if (token !== DEMO_RESERVED_TOKEN) return false;
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_DIRECT_UNLOCK === "true";
-}
 async function assertNinaStudioAccess(authorization, lang) {
   const gate = ninaStudioGateCopy(lang);
-  if (isDevDemoStudioAuth(authorization)) {
+  if (isLocalDemoToken(authorization)) {
     return null;
   }
   const auth2 = await verifyBearerToken(authorization, "required");
@@ -15326,8 +15481,8 @@ async function assertNinaStudioAccess(authorization, lang) {
       error: gate.studioAuth
     });
   }
-  if (user.uid === DEMO_RESERVED_UID2) {
-    if (process.env.NODE_ENV !== "production" || process.env.ALLOW_DIRECT_UNLOCK === "true") {
+  if (user.uid === DEMO_RESERVED_UID) {
+    if (isLocalDemoAllowed()) {
       return null;
     }
     return json(403, {
@@ -15415,7 +15570,11 @@ function chatFailureResponse(code, lang) {
   }
 }
 async function postChatMessage(params) {
-  const { body, authorization } = params;
+  const { body, authorization, ip } = params;
+  const limit = checkRateLimit({ scope: "chat", key: ip });
+  if (!limit.ok) {
+    return json(429, rateLimitBody(limit.retryAfterSec));
+  }
   const message = typeof body.message === "string" ? body.message.trim() : "";
   if (!message) {
     return json(400, { error: "Scrivi un messaggio per continuare." });
@@ -15540,7 +15699,8 @@ async function handler(req, res) {
     if (method === "POST") {
       const result = await postChatMessage({
         body: readBodyObject(req),
-        authorization: readAuthorization(req)
+        authorization: readAuthorization(req),
+        ip: clientIpFromHeaders(req.headers)
       });
       return sendJson(res, result.status, result.body);
     }

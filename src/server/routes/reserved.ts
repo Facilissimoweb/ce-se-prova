@@ -50,6 +50,7 @@ import {
   shouldBlockMaggioriPurchase,
 } from '../../lib/maggioriPurchaseMode.ts';
 import { ownerHasComplimentaryCourseAccess } from '../../lib/ownerCourseAccess.ts';
+import { DEMO_RESERVED_UID } from '../../lib/localDemoAuth.ts';
 import { activateCourseFromPaidSession } from '../activations.ts';
 import {
   json,
@@ -59,22 +60,6 @@ import {
 } from '../http.ts';
 
 const MAGGIORI_SLUG = MAGGIORI_COURSE_SLUG;
-
-/** Local Area Riservata demo — DEV / ALLOW_DIRECT_UNLOCK only (mirrors chat). */
-const DEMO_RESERVED_UID = 'demo-reserved-enn103';
-const DEMO_RESERVED_TOKEN = 'demo-reserved-token';
-
-export function isDevDemoReservedAuth(
-  authorization: string | undefined
-): boolean {
-  if (!authorization || !authorization.startsWith('Bearer ')) return false;
-  const token = authorization.slice('Bearer '.length).trim();
-  if (token !== DEMO_RESERVED_TOKEN) return false;
-  return (
-    process.env.NODE_ENV !== 'production' ||
-    process.env.ALLOW_DIRECT_UNLOCK === 'true'
-  );
-}
 
 const OVERVIEW_DEGRADED_NOTICE =
   'Area Riservata in modalità ridotta: non riusciamo a sincronizzare corsi e prenotazioni con il database in questo momento. Puoi restare autenticata; riprova tra poco.';
