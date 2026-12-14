@@ -10818,7 +10818,17 @@ function occupiedSlotCondition() {
   );
 }
 function pgErrorCode(error) {
-  return error && typeof error === "object" && "code" in error ? String(error.code ?? "") : "";
+  let current = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (typeof current === "object") {
+      const code = current.code;
+      if (typeof code === "string" && code) return code;
+      current = current.cause;
+    } else {
+      break;
+    }
+  }
+  return "";
 }
 async function releaseExpiredBookingHolds(options = {}) {
   const now = options.now ?? /* @__PURE__ */ new Date();

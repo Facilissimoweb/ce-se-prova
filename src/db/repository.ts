@@ -731,11 +731,23 @@ function occupiedSlotCondition() {
 let lastHoldReleaseAt = 0;
 const HOLD_RELEASE_MIN_MS = 60_000;
 
-/** Postgres error code (`23505` = unique violation), without pg types. */
+/**
+ * Postgres error code (`23505` = unique violation), without pg types.
+ * Drizzle wraps driver errors in `DrizzleQueryError`, so the code sits on the
+ * `cause` chain, not on the thrown object.
+ */
 function pgErrorCode(error: unknown): string {
-  return error && typeof error === 'object' && 'code' in error
-    ? String((error as { code?: unknown }).code ?? '')
-    : '';
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (typeof current === 'object') {
+      const code = (current as { code?: unknown }).code;
+      if (typeof code === 'string' && code) return code;
+      current = (current as { cause?: unknown }).cause;
+    } else {
+      break;
+    }
+  }
+  return '';
 }
 
 /**
