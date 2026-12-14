@@ -1,51 +1,43 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 /**
  * Attribute the cookie banner sets on `<body>` while it is on screen.
- * Owned by PrivacyCookiesWidget; every floating control reads it, so no
+ * Owned by PrivacyCookiesWidget; the floating controls read it, so no
  * component depends on another component's DOM id.
  */
 export const CONSENT_BANNER_BODY_ATTR = 'data-ti-consent-banner';
 
-type Listener = (open: boolean) => void;
-
-const listeners = new Set<Listener>();
+const listeners = new Set<() => void>();
 let observer: MutationObserver | null = null;
 
-function isConsentBannerOpen(): boolean {
-  if (typeof document === 'undefined') return false;
-  return document.body.hasAttribute(CONSENT_BANNER_BODY_ATTR);
+function notify(): void {
+  listeners.forEach((listener) => listener());
 }
 
-function publish(): void {
-  const open = isConsentBannerOpen();
-  listeners.forEach((listener) => listener(open));
+function subscribe(listener: () => void): () => void {
+  if (!observer && typeof document !== 'undefined') {
+    observer = new MutationObserver(notify);
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: [CONSENT_BANNER_BODY_ATTR],
+    });
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
-function ensureObserver(): void {
-  if (observer || typeof document === 'undefined') return;
-  observer = new MutationObserver(publish);
-  observer.observe(document.body, {
-    attributes: true,
-    attributeFilter: [CONSENT_BANNER_BODY_ATTR],
-  });
+function getSnapshot(): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    document.body.hasAttribute(CONSENT_BANNER_BODY_ATTR)
+  );
 }
 
-/**
- * True while the cookie consent banner is visible.
- * Used by the floating controls to step aside until the visitor chooses.
- */
+const getServerSnapshot = () => false;
+
+/** True while the cookie consent banner is visible. */
 export function useConsentBannerOpen(): boolean {
-  const [open, setOpen] = useState(isConsentBannerOpen);
-
-  useEffect(() => {
-    ensureObserver();
-    listeners.add(setOpen);
-    setOpen(isConsentBannerOpen());
-    return () => {
-      listeners.delete(setOpen);
-    };
-  }, []);
-
-  return open;
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

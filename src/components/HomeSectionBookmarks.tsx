@@ -9,7 +9,6 @@ export const HOME_DIDATTICA_SECTION_ID = 'home-didattica';
 type BookmarkTarget = {
   id: typeof HOME_CONSULTI_SECTION_ID | typeof HOME_DIDATTICA_SECTION_ID;
   label: string;
-  shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 };
 
@@ -25,8 +24,7 @@ type Props = {
 };
 
 /**
- * Home-only navigation aids: horizontal section bookmarks + right-edge bookmark tabs
- * for Consulti and Didattica.
+ * Home-only navigation aid: sticky bookmark strip for Consulti and Didattica.
  */
 export function HomeSectionBookmarks({ visible }: Props) {
   const { t } = useTranslation('common');
@@ -35,13 +33,11 @@ export function HomeSectionBookmarks({ visible }: Props) {
       {
         id: HOME_CONSULTI_SECTION_ID,
         label: t('home.bookmarkConsulti'),
-        shortLabel: t('home.bookmarkConsulti'),
         icon: Sparkles,
       },
       {
         id: HOME_DIDATTICA_SECTION_ID,
         label: t('home.bookmarkDidattica'),
-        shortLabel: t('home.bookmarkDidattica'),
         icon: BookOpen,
       },
     ],

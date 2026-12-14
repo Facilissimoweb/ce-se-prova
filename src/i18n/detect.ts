@@ -2,7 +2,6 @@ import {
   DEFAULT_LANG,
   isSiteLang,
   LANG_QUERY_PARAM,
-  LANG_STORAGE_KEY,
   type SiteLang,
 } from './types';
 
@@ -19,63 +18,22 @@ export function langFromSearch(search: string): SiteLang | null {
   }
 }
 
-export function langFromStorage(): SiteLang | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(LANG_STORAGE_KEY)?.trim().toLowerCase();
-    return isSiteLang(raw) ? raw : null;
-  } catch {
-    return null;
-  }
-}
-
-export function langFromNavigator(): SiteLang | null {
-  if (typeof navigator === 'undefined') return null;
-  const candidates = [
-    navigator.language,
-    ...(navigator.languages ?? []),
-  ]
-    .filter(Boolean)
-    .map((l) => l.trim().toLowerCase());
-
-  for (const candidate of candidates) {
-    const primary = candidate.split('-')[0];
-    if (isSiteLang(primary)) return primary;
-  }
-  return null;
-}
-
 /**
- * Resolution order for Phase 1 — Italian first:
+ * Resolution order — Italian first:
  * 1. `?lang=` (shareable / SEO-friendly without translating pathnames)
- * 2. localStorage preference (only after an explicit choice)
- * 3. Italian default
+ * 2. Italian
  *
- * The browser language is NOT used: the site opens in Italian, and the
- * visitor changes language only through the Traduci control.
+ * The browser language is not used and no choice is remembered: while
+ * Traduci is frozen, the site is Italian unless the URL asks otherwise.
  */
 export function detectSiteLang(search?: string): SiteLang {
-  const fromQuery =
+  const raw =
     typeof search === 'string'
-      ? langFromSearch(search)
+      ? search
       : typeof window !== 'undefined'
-        ? langFromSearch(window.location.search)
-        : null;
-  if (fromQuery) return fromQuery;
-
-  const fromStorage = langFromStorage();
-  if (fromStorage) return fromStorage;
-
-  return DEFAULT_LANG;
-}
-
-export function persistSiteLang(lang: SiteLang): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(LANG_STORAGE_KEY, lang);
-  } catch {
-    /* private mode / quota — ignore */
-  }
+        ? window.location.search
+        : '';
+  return langFromSearch(raw) ?? DEFAULT_LANG;
 }
 
 /**

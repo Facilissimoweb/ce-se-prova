@@ -5,8 +5,6 @@ export type SiteLang = (typeof SUPPORTED_LANGS)[number];
 
 export const DEFAULT_LANG: SiteLang = 'it';
 
-export const LANG_STORAGE_KEY = 'tarot-italia-lang';
-
 export const LANG_QUERY_PARAM = 'lang';
 
 /** BCP 47 / HTML lang + hreflang codes. */

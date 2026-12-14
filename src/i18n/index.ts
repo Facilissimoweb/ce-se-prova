@@ -2,7 +2,7 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { GT_ENABLED } from '../lib/googleTranslateEnabled';
 import { applyDocumentLang } from './applyDocumentLang';
-import { detectSiteLang, persistSiteLang, syncLangQueryParam } from './detect';
+import { detectSiteLang, syncLangQueryParam } from './detect';
 import { catalogTranslations } from './locales/catalog';
 import { commonTranslations } from './locales/common';
 import { contentTranslations } from './locales/content';
@@ -71,7 +71,6 @@ export function initI18n(search?: string): typeof i18n {
     void i18n.changeLanguage(lng);
   }
 
-  persistSiteLang(lng);
   if (typeof document !== 'undefined') {
     applyDocumentLang(lng);
   }
@@ -83,7 +82,6 @@ export function initI18n(search?: string): typeof i18n {
 export async function setSiteLanguage(lang: SiteLang): Promise<void> {
   if (!isSiteLang(lang)) return;
   await i18n.changeLanguage(lang);
-  persistSiteLang(lang);
   syncLangQueryParam(lang);
   applyDocumentLang(lang);
 }

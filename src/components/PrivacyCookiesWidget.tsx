@@ -110,7 +110,7 @@ export function PrivacyCookiesWidget({
         </button>
       )}
 
-      {!savedPrefs && !isModalOpen && (
+      {showBanner && (
         <aside
           aria-label="Avviso Cookie e Privacy"
           className="fixed bottom-3 left-3 right-3 z-40 rounded-xl border border-[#D4AF37]/30 glass-tier-2 p-2.5 md:bottom-4 md:left-4 md:right-auto md:w-[22rem] md:p-3"
@@ -158,10 +158,12 @@ export function PrivacyCookiesWidget({
                 <button
                   type="button"
                   onClick={onOpenModal}
+                  aria-label="Preferenze cookie"
+                  title="Preferenze cookie"
                   className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1 text-[11px] font-medium text-[#D4AF37] transition-colors hover:text-[#E6C65C]"
                 >
                   <SlidersHorizontal className="h-3 w-3" />
-                  Preferenze
+                  <span className="hidden sm:inline">Preferenze</span>
                 </button>
               </div>
             </div>
